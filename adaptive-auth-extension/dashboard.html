@@ -1,0 +1,1784 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Zrift • Zero-Trust Continuous Biometrics Dashboard</title>
+  <link rel="stylesheet" href="theme.css" />
+  <style>
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+      background: var(--shell-bg);
+      padding: 10px 10px 10px 0;
+      gap: 6px;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 244px;
+      flex-shrink: 0;
+      background: var(--sidebar-bg);
+      color: var(--sidebar-text);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 14px;
+      gap: 16px;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 40;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 6px;
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+    }
+
+    .brand-logo img {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+    }
+
+    .sidebar-close-btn {
+      display: none;
+      background: var(--sidebar-surface);
+      border: 1px solid var(--sidebar-border);
+      color: var(--sidebar-text);
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .workspace-card {
+      background: var(--sidebar-surface);
+      border: 1px solid var(--sidebar-border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .workspace-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(56, 189, 248, 0.14);
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .workspace-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .workspace-sub {
+      font-size: 10.5px;
+      color: var(--sidebar-muted);
+    }
+
+    .workspace-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--sidebar-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .nav-section-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--sidebar-muted);
+      padding: 0 10px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .nav-item {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--sidebar-muted);
+      padding: 9px 11px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s ease, color 0.16s ease;
+      text-align: left;
+      text-decoration: none;
+    }
+
+    .nav-item:hover {
+      background: var(--sidebar-hover);
+      color: var(--sidebar-text);
+    }
+
+    .nav-item.active {
+      background: var(--sidebar-active);
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .nav-badge {
+      margin-left: auto;
+      background: rgba(255, 255, 255, 0.12);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 6px;
+    }
+
+    .sidebar-spacer {
+      flex: 1;
+    }
+
+    .promo-card {
+      border-radius: 14px;
+      padding: 14px;
+      background: linear-gradient(155deg, #1d4ed8 0%, #0f172a 52%, #b45309 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .promo-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      font-size: 13px;
+    }
+
+    .promo-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .promo-desc {
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: rgba(255, 255, 255, 0.78);
+    }
+
+    .promo-btn {
+      margin-top: 4px;
+      background: #ffffff;
+      color: #0f172a;
+      border: none;
+      border-radius: 9px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .promo-btn:hover {
+      opacity: 0.94;
+      transform: translateY(-1px);
+    }
+
+    .user-footer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 6px 2px;
+      border-top: 1px solid var(--sidebar-border);
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .user-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .user-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--sidebar-text);
+    }
+
+    .user-status {
+      font-size: 11px;
+      color: var(--sidebar-muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
+    }
+
+    .status-dot.offline {
+      background: #f59e0b;
+    }
+
+    /* Main Workspace Frame */
+    .workspace {
+      flex: 1;
+      min-width: 0;
+      background: var(--workspace-bg);
+      border-radius: 22px;
+      padding: 22px 26px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-x: hidden;
+      transition: background-color 0.22s ease;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .mobile-menu-btn {
+      display: none;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--card-shadow);
+    }
+
+    .breadcrumb {
+      font-size: 12px;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .page-title {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--text-primary);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 11px;
+      padding: 8px 12px;
+      min-width: 240px;
+      box-shadow: var(--card-shadow);
+    }
+
+    .search-box input {
+      border: none;
+      background: transparent;
+      outline: none;
+      color: var(--text-primary);
+      font-size: 13px;
+      width: 100%;
+    }
+
+    .search-box input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .kbd {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--pill-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--card-border);
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 11px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: var(--card-shadow);
+      transition: transform 0.12s ease, border-color 0.15s ease;
+      position: relative;
+    }
+
+    .icon-btn:hover {
+      transform: translateY(-1px);
+      border-color: var(--accent-blue);
+    }
+
+    .bell-dot {
+      position: absolute;
+      top: 8px;
+      right: 9px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ef4444;
+      border: 1.5px solid var(--card-bg);
+      display: none;
+    }
+
+    .bell-dot.visible {
+      display: block;
+    }
+
+    .primary-pill-btn {
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 11px;
+      border: none;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: var(--card-shadow);
+      transition: opacity 0.15s ease, transform 0.12s ease;
+    }
+
+    .primary-pill-btn:hover {
+      opacity: 0.92;
+      transform: translateY(-1px);
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: var(--card-shadow);
+      transition: background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.2s ease;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .kpi-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px 18px;
+    }
+
+    .kpi-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .kpi-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--pill-bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      font-size: 12px;
+    }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+      line-height: 1.1;
+      margin-top: 2px;
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .kpi-trend {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .trend-good { color: var(--accent-green); }
+    .trend-warn { color: var(--accent-amber); }
+    .trend-bad { color: var(--accent-red); }
+    .trend-info { color: var(--accent-blue); }
+
+    /* Middle Analytics Grid */
+    .mid-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+    }
+
+    .range-pills {
+      display: inline-flex;
+      background: var(--pill-bg);
+      padding: 3px;
+      border-radius: 9px;
+      gap: 2px;
+    }
+
+    .range-pill {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .range-pill.active {
+      background: var(--pill-active-bg);
+      color: var(--pill-active-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Dot-Matrix Bar Chart */
+    .dot-chart-wrap {
+      position: relative;
+      display: flex;
+      gap: 10px;
+      align-items: stretch;
+      min-height: 210px;
+    }
+
+    .dot-y-axis {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 2px 0 22px;
+      text-align: right;
+      min-width: 32px;
+    }
+
+    .dot-columns {
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(10, minmax(0, 1fr));
+      gap: 8px;
+      align-items: end;
+    }
+
+    .dot-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .dot-stack {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+      padding: 2px;
+      border-radius: 8px;
+      transition: background 0.15s ease;
+    }
+
+    .dot-col:hover .dot-stack {
+      background: rgba(37, 99, 235, 0.06);
+    }
+
+    .dot-cell {
+      aspect-ratio: 1 / 1;
+      border-radius: 2.5px;
+      background: var(--dot-empty);
+      transition: background-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .dot-cell.filled-low { background: var(--dot-soft); }
+    .dot-cell.filled-mid { background: var(--dot-mid); }
+    .dot-cell.filled-top { background: var(--dot-deep); }
+    .dot-cell.filled-warn { background: var(--accent-amber); }
+    .dot-cell.filled-danger { background: var(--accent-red); }
+
+    .dot-x-label {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: var(--tooltip-bg);
+      color: var(--tooltip-text);
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 11.5px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+      opacity: 0;
+      transform: translate(-50%, -8px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      z-index: 20;
+      white-space: nowrap;
+    }
+
+    .chart-tooltip.visible {
+      opacity: 1;
+      transform: translate(-50%, -12px);
+    }
+
+    /* Donut Chart + Legend */
+    .donut-layout {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      min-height: 210px;
+    }
+
+    .donut-svg-wrap {
+      position: relative;
+      width: 176px;
+      height: 176px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .donut-center {
+      position: absolute;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .donut-center-val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--text-primary);
+      letter-spacing: -0.02em;
+    }
+
+    .donut-center-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .donut-legend {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 8px;
+      transition: background 0.15s;
+    }
+
+    .legend-row:hover {
+      background: var(--pill-bg);
+    }
+
+    .legend-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .legend-pct {
+      font-weight: 700;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Bottom Bento Grid */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 14px;
+      align-items: stretch;
+    }
+
+    .left-bottom-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .meters-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .meter-card {
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .meter-info {
+      min-width: 0;
+    }
+
+    .meter-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .meter-value {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meter-value span {
+      color: var(--text-muted);
+      font-weight: 500;
+      font-size: 12px;
+    }
+
+    .tick-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 28px;
+    }
+
+    .tick {
+      width: 5px;
+      height: 24px;
+      border-radius: 3px;
+      background: var(--dot-empty);
+      transition: background-color 0.2s ease;
+    }
+
+    /* Bubble / Biometric Orbs Card */
+    .bubbles-stage {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 12px 6px 4px;
+      min-height: 185px;
+    }
+
+    .bio-orb {
+      border-radius: 50%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      border: 1px solid var(--card-border);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+      transition: transform 0.2s ease;
+    }
+
+    .bio-orb:hover {
+      transform: translateY(-4px) scale(1.03);
+    }
+
+    .orb-lg { width: 152px; height: 152px; background: var(--bubble-amber); }
+    .orb-md { width: 132px; height: 132px; background: var(--bubble-blue); }
+    .orb-sm { width: 122px; height: 122px; background: var(--bubble-indigo); }
+    .orb-xs { width: 112px; height: 112px; background: var(--bubble-emerald); }
+
+    .orb-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 3px;
+    }
+
+    .orb-val {
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--text-primary);
+      letter-spacing: -0.02em;
+    }
+
+    .orb-sub {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Security AI Assistant Card */
+    .assistant-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 295px;
+    }
+
+    .assistant-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .assistant-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .assistant-messages {
+      flex: 1;
+      max-height: 175px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+
+    .msg-bubble {
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      max-width: 90%;
+    }
+
+    .msg-user {
+      align-self: flex-end;
+      background: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg-bot {
+      align-self: flex-start;
+      background: var(--pill-bg);
+      color: var(--text-primary);
+      border: 1px solid var(--card-border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .prompt-chips {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .prompt-chip {
+      border: 1px solid var(--card-border);
+      background: var(--card-elevated);
+      color: var(--text-secondary);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s, color 0.15s;
+    }
+
+    .prompt-chip:hover {
+      border-color: var(--accent-blue);
+      color: var(--text-primary);
+    }
+
+    .assistant-input-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 12px;
+      padding: 5px 5px 5px 12px;
+    }
+
+    .assistant-input-row input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      outline: none;
+      font-size: 12.5px;
+      color: var(--text-primary);
+    }
+
+    .send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: none;
+      background: var(--accent-blue);
+      color: #ffffff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    /* Sub-Views (Biometrics, Drift, Crypto, Audit Logs) */
+    .view-section {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .view-section.active {
+      display: flex;
+    }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .data-table th,
+    .data-table td {
+      text-align: left;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--card-border);
+    }
+
+    .data-table th {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .pill-success { background: var(--badge-green-bg); color: var(--badge-green-text); }
+    .pill-warning { background: var(--badge-amber-bg); color: var(--badge-amber-text); }
+    .pill-critical { background: var(--badge-red-bg); color: var(--badge-red-text); }
+    .pill-info { background: var(--badge-blue-bg); color: var(--badge-blue-text); }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+
+    .log-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+
+    /* Modal for Step-Up MFA */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(9, 13, 22, 0.65);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-input {
+      width: 100%;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--input-border);
+      background: var(--input-bg);
+      color: var(--text-primary);
+      font-size: 18px;
+      font-family: monospace;
+      letter-spacing: 5px;
+      text-align: center;
+      outline: none;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .btn-secondary {
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: var(--btn-secondary-bg);
+      color: var(--btn-secondary-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .sidebar-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.52);
+      z-index: 35;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1180px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .mid-grid,
+      .bottom-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .app-shell {
+        padding: 0;
+      }
+      .workspace {
+        border-radius: 0;
+        padding: 16px;
+      }
+      .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        transform: translateX(-100%);
+        box-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+      }
+      .sidebar.open {
+        transform: translateX(0);
+      }
+      .sidebar-overlay.open {
+        display: block;
+      }
+      .mobile-menu-btn,
+      .sidebar-close-btn {
+        display: inline-flex;
+      }
+      .search-box {
+        min-width: 180px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .kpi-grid,
+      .meters-row {
+        grid-template-columns: 1fr;
+      }
+      .donut-layout {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .donut-svg-wrap {
+        align-self: center;
+      }
+      .search-box {
+        width: 100%;
+        order: 3;
+      }
+      .topbar-actions {
+        width: 100%;
+      }
+      .dot-columns {
+        gap: 4px;
+      }
+    }
+
+    /* Interactive Demo View Styles (Light & Dark Theme Aware) */
+    .demo-header-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .demo-portal-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .demo-portal-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--badge-blue-bg);
+      color: var(--accent-blue);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+    }
+
+    .demo-desc {
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      margin-bottom: 14px;
+    }
+
+    .demo-textarea {
+      width: 100%;
+      min-height: 140px;
+      background: var(--input-bg);
+      border: 1px solid var(--input-border);
+      border-radius: 12px;
+      padding: 14px;
+      color: var(--text-primary);
+      font-size: 14px;
+      font-family: inherit;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .demo-textarea:focus {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    .demo-textarea::placeholder {
+      color: var(--text-muted);
+    }
+
+    .demo-stats-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .demo-stat-pill {
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .demo-stat-pill strong {
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .demo-info-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--card-elevated);
+      border: 1px solid var(--card-border);
+      padding: 11px 14px;
+      border-radius: 11px;
+      margin-top: 12px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .demo-link-btn {
+      background: transparent;
+      border: none;
+      color: var(--accent-blue);
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .demo-link-btn:hover {
+      text-decoration: underline;
+    }
+
+    .demo-mouse-zone {
+      border: 2px dashed var(--input-border);
+      border-radius: 14px;
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--text-secondary);
+      background: var(--card-elevated);
+      cursor: crosshair;
+      user-select: none;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .demo-mouse-zone:hover {
+      border-color: var(--accent-blue);
+      background: var(--pill-bg);
+    }
+
+    @media (max-width: 640px) {
+      .demo-stats-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+  <div class="app-shell">
+    <!-- Left Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="brand-row">
+        <div class="brand-left">
+          <div class="brand-logo">
+            <img src="icons/icon48.png" alt="Zrift" />
+          </div>
+          <span>Zrift ZeroTrust</span>
+        </div>
+        <button id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close navigation">✕</button>
+      </div>
+
+      <div class="workspace-card">
+        <div class="workspace-icon">🛡</div>
+        <div class="workspace-meta">
+          <div class="workspace-sub">Protected Node</div>
+          <div class="workspace-name" id="sidebarNodeName">ext-node-01</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-section-label">Gateway</div>
+        <div class="nav-list">
+          <button class="nav-item active" data-view="overview">
+            <span>⊞</span> Overview
+          </button>
+          <button class="nav-item" data-view="biometrics">
+            <span>◎</span> Biometrics
+            <span class="nav-badge">4</span>
+          </button>
+          <button class="nav-item" data-view="threats">
+            <span>⚡</span> Drift &amp; Threats
+          </button>
+          <button class="nav-item" data-view="crypto">
+            <span>🔑</span> Crypto / HMAC
+          </button>
+          <button class="nav-item" data-view="logs">
+            <span>≡</span> Audit Logs
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-section-label">Resources</div>
+        <div class="nav-list">
+          <button class="nav-item" data-view="demo">
+            <span>🧪</span> Interactive Demo
+          </button>
+          <a class="nav-item" href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
+            <span>📄</span> FastAPI Docs
+          </a>
+        </div>
+      </div>
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="promo-card">
+        <div class="promo-icon">⚡</div>
+        <div class="promo-title">Test Drift Enforcement</div>
+        <div class="promo-desc">Inject high-entropy vector to preview Shadow DOM lock screen &amp; MFA oracle.</div>
+        <button id="sidebarAttackBtn" class="promo-btn">Simulate Adversarial Drift</button>
+      </div>
+
+      <div class="user-footer">
+        <div class="avatar">ZT</div>
+        <div class="user-meta">
+          <div class="user-name">Security Admin</div>
+          <div class="user-status">
+            <span id="connDot" class="status-dot offline"></span>
+            <span id="connText">Connecting...</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Open menu">☰</button>
+          <div>
+            <div class="breadcrumb">
+              <span>⌂</span> / <span id="breadcrumbView">Overview</span>
+            </div>
+            <h1 class="page-title">Continuous Biometrics HUD</h1>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="search-box">
+            <span>🔍</span>
+            <input id="globalSearch" type="text" placeholder="Search logs, vectors, status..." />
+            <span class="kbd">⌘K</span>
+          </div>
+
+          <button id="themeToggleBtn" class="icon-btn" title="Toggle light/dark theme">
+            <span id="themeIcon">🌙</span>
+            <span id="themeLabel">Dark</span>
+          </button>
+
+          <button id="alertBellBtn" class="icon-btn" title="View drift & security alerts">
+            <span>🔔</span>
+            <span id="bellDot" class="bell-dot"></span>
+          </button>
+
+          <button id="openMfaModalBtn" class="primary-pill-btn">
+            <span>Authorize MFA</span>
+            <span>+</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW: OVERVIEW -->
+      <section id="view-overview" class="view-section active">
+        <!-- KPI Grid -->
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-head">
+              <div class="kpi-icon">🛡</div>
+              <span>Session Trust Score</span>
+            </div>
+            <div id="kpiTrust" class="kpi-value">96.0%</div>
+            <div class="kpi-sub">Threshold: <span id="kpiThreshold">65</span>%</div>
+            <div id="kpiTrustTrend" class="kpi-trend trend-good">↗ Verified baseline alignment</div>
+          </div>
+
+          <div class="card kpi-card">
+            <div class="kpi-head">
+              <div class="kpi-icon">∿</div>
+              <span>Concept Drift (Z)</span>
+            </div>
+            <div id="kpiDrift" class="kpi-value">0.00</div>
+            <div class="kpi-sub">Composite Z-distance</div>
+            <div id="kpiDriftTrend" class="kpi-trend trend-good">↘ Within normal tolerance</div>
+          </div>
+
+          <div class="card kpi-card">
+            <div class="kpi-head">
+              <div class="kpi-icon">⧗</div>
+              <span>Quarantined Samples</span>
+            </div>
+            <div id="kpiQuarantine" class="kpi-value">0</div>
+            <div class="kpi-sub">Pending Step-Up MFA Oracle</div>
+            <div id="kpiQuarantineTrend" class="kpi-trend trend-info">• Buffer clean</div>
+          </div>
+
+          <div class="card kpi-card">
+            <div class="kpi-head">
+              <div class="kpi-icon">↻</div>
+              <span>Retraining Events</span>
+            </div>
+            <div id="kpiRetrain" class="kpi-value">0</div>
+            <div class="kpi-sub">Adaptive EMA updates</div>
+            <div class="kpi-trend trend-info">✓ Anti-poisoning active</div>
+          </div>
+        </div>
+
+        <!-- Middle Charts Grid -->
+        <div class="mid-grid">
+          <!-- Dot-Matrix Bar Chart -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Trust score over time</div>
+              <div class="range-pills" id="dotRangePills">
+                <button class="range-pill active" data-range="10">LIVE</button>
+                <button class="range-pill" data-range="14">1M</button>
+                <button class="range-pill" data-range="20">15M</button>
+                <button class="range-pill" data-range="25">ALL</button>
+              </div>
+            </div>
+            <div class="dot-chart-wrap" id="dotChartWrap">
+              <div class="dot-y-axis">
+                <span>100%</span>
+                <span>75%</span>
+                <span>50%</span>
+                <span>25%</span>
+                <span>0%</span>
+              </div>
+              <div id="dotColumns" class="dot-columns"></div>
+              <div id="dotTooltip" class="chart-tooltip"></div>
+            </div>
+          </div>
+
+          <!-- Donut Breakdown Chart -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">Drift by biometric</div>
+              <div class="range-pills">
+                <button class="range-pill active" data-donut="live">LIVE Z</button>
+                <button class="range-pill" data-donut="weight">WEIGHT</button>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div class="donut-svg-wrap">
+                <svg id="donutSvg" width="176" height="176" viewBox="0 0 176 176"></svg>
+                <div class="donut-center">
+                  <div id="donutCenterVal" class="donut-center-val">96.0%</div>
+                  <div id="donutCenterSub" class="donut-center-sub">Trust Index</div>
+                </div>
+              </div>
+              <div id="donutLegend" class="donut-legend"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Grid -->
+        <div class="bottom-grid">
+          <div class="left-bottom-stack">
+            <!-- Two Segmented-Tick Horizontal Meters -->
+            <div class="meters-row">
+              <div class="card meter-card">
+                <div class="meter-info">
+                  <div class="meter-label"><span>🛡</span> Trust Budget</div>
+                  <div class="meter-value"><span id="meterTrustVal" style="color: var(--text-primary); font-size: 14px; font-weight: 700;">96.0%</span> <span>/ 100%</span></div>
+                </div>
+                <div id="trustTickBar" class="tick-bar"></div>
+              </div>
+
+              <div class="card meter-card">
+                <div class="meter-info">
+                  <div class="meter-label"><span>📦</span> Verified Sample Buffer</div>
+                  <div class="meter-value"><span id="meterVerifiedVal" style="color: var(--text-primary); font-size: 14px; font-weight: 700;">0</span> <span>/ 200 samples</span></div>
+                </div>
+                <div id="verifiedTickBar" class="tick-bar"></div>
+              </div>
+            </div>
+
+            <!-- Glowing Biometric Baseline Orbs -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Calibrated Biometric Vectors</div>
+                <button id="resetBaselineBtn" class="btn-secondary" style="height: 30px; font-size: 11.5px; padding: 0 10px;">↺ Reset Baseline</button>
+              </div>
+              <div class="bubbles-stage">
+                <div class="bio-orb orb-lg">
+                  <div class="orb-title">Key Dwell</div>
+                  <div id="orbDwell" class="orb-val">115 ms</div>
+                  <div id="orbDwellStd" class="orb-sub">±22 ms</div>
+                  <div id="orbDwellLive" class="orb-sub" style="font-weight:600; color:var(--accent-blue);">Live: —</div>
+                </div>
+                <div class="bio-orb orb-md">
+                  <div class="orb-title">Key Flight</div>
+                  <div id="orbFlight" class="orb-val">160 ms</div>
+                  <div id="orbFlightStd" class="orb-sub">±35 ms</div>
+                  <div id="orbFlightLive" class="orb-sub" style="font-weight:600; color:var(--accent-blue);">Live: —</div>
+                </div>
+                <div class="bio-orb orb-sm">
+                  <div class="orb-title">Mouse Speed</div>
+                  <div id="orbVel" class="orb-val">420 px/s</div>
+                  <div id="orbVelStd" class="orb-sub">±110 px/s</div>
+                  <div id="orbVelLive" class="orb-sub" style="font-weight:600; color:var(--accent-blue);">Live: —</div>
+                </div>
+                <div class="bio-orb orb-xs">
+                  <div class="orb-title">Mouse Jerk</div>
+                  <div id="orbJerk" class="orb-val">18.5K</div>
+                  <div id="orbJerkStd" class="orb-sub">±5.2K px/s³</div>
+                  <div id="orbJerkLive" class="orb-sub" style="font-weight:600; color:var(--accent-blue);">Live: —</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Security AI Assistant -->
+          <div class="card assistant-card">
+            <div class="assistant-header">
+              <div class="assistant-brand">
+                <span>✦</span>
+                <span>Zrift Security AI</span>
+              </div>
+              <span class="status-pill pill-info" id="assistantStatePill">Live Monitor</span>
+            </div>
+
+            <div id="assistantMessages" class="assistant-messages">
+              <div class="msg-bubble msg-bot">
+                Continuous Zero-Trust sensor active. Keystroke dwell/flight &amp; 60 Hz mouse kinematics are verified via HMAC-SHA256.
+              </div>
+            </div>
+
+            <div class="prompt-chips">
+              <button class="prompt-chip" data-prompt="Summarize current trust & drift">Summarize status</button>
+              <button class="prompt-chip" data-prompt="Explain Z-score thresholds">Explain Z-score</button>
+              <button class="prompt-chip" data-prompt="Simulate adversarial drift">Run drift test</button>
+            </div>
+
+            <div class="assistant-input-row">
+              <input id="assistantInput" type="text" placeholder="Ask about trust, drift, or baseline..." />
+              <button id="assistantSendBtn" class="send-btn" aria-label="Send">➤</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: BIOMETRICS -->
+      <section id="view-biometrics" class="view-section">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Active Calibrated Biometric Baseline vs Live Sample</div>
+            <button id="bioResetBtn" class="btn-secondary">↺ Reset Session Baseline</button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Dimension</th>
+                  <th>Baseline Mean</th>
+                  <th>Std Dev</th>
+                  <th>Latest Sample</th>
+                  <th>Weight</th>
+                </tr>
+              </thead>
+              <tbody id="biometricsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: THREATS -->
+      <section id="view-threats" class="view-section">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Concept-Drift &amp; Adversarial Enforcement Controls</div>
+          </div>
+          <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px;">
+            When composite Z-distance stays below <strong>1.8</strong>, trust recovers smoothly. Moderate drift (<strong>1.8 – 3.2</strong>) places samples into quarantine pending Step-Up MFA. Severe drift (<strong>≥ 3.2</strong>) or trust below <strong>65%</strong> enforces an isolated Shadow DOM lock screen.
+          </p>
+          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <button id="threatSimBtn" class="primary-pill-btn" style="background: #dc2626; color: #fff;">⚡ Inject Adversarial Hijack</button>
+            <button id="threatMfaBtn" class="primary-pill-btn" style="background: #16a34a; color: #fff;">🔑 Verify Step-Up MFA (123456)</button>
+            <button id="threatResetBtn" class="btn-secondary">↺ Release Lock &amp; Reset</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: CRYPTO -->
+      <section id="view-crypto" class="view-section">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Transit-Layer Cryptography &amp; Privacy Guarantees</div>
+            <span id="cryptoBadge" class="status-pill pill-info">Awaiting Signed Batch</span>
+          </div>
+          <table class="data-table">
+            <tbody>
+              <tr><td><strong>Algorithm</strong></td><td>Web Crypto API HMAC-SHA256 (<code>X-Client-Signature</code>)</td></tr>
+              <tr><td><strong>Active Client Node</strong></td><td><code id="cryptoNodeId">ext-node-01</code></td></tr>
+              <tr><td><strong>Last Verified Signature</strong></td><td><code id="cryptoLastSig">—</code></td></tr>
+              <tr><td><strong>Signed Batches Verified</strong></td><td id="cryptoSignedCount">0</td></tr>
+              <tr><td><strong>Last Batch Timestamp</strong></td><td id="cryptoLastAt">—</td></tr>
+              <tr><td><strong>Keylogging Policy</strong></td><td>Zero keystroke character capture — anonymous timing slots only</td></tr>
+              <tr><td><strong>Sensor Flush Interval</strong></td><td>3-second live window streamed immediately to ML core</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW: LOGS -->
+      <section id="view-logs" class="view-section">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Zero-Trust Continuous Audit &amp; Drift Log</div>
+            <span id="logCountPill" class="status-pill pill-info">0 events</span>
+          </div>
+          <div id="auditLogList" class="log-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW: INTERACTIVE DEMO -->
+      <section id="view-demo" class="view-section">
+        <div class="card demo-header-card">
+          <div class="demo-portal-title">
+            <div class="demo-portal-icon">🏢</div>
+            <div>
+              <div>Apex FinTech • Internal Payroll &amp; Strategy Portal</div>
+              <div style="font-size:11.5px; font-weight:500; color:var(--text-muted);">Interactive Continuous Authentication Sandbox</div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span id="demoTrustBadge" class="status-pill pill-success">Trust: 96.0%</span>
+            <span class="status-pill pill-info">Zero-Trust Continuous Biometrics Active</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Continuous Passive Authentication in Progress</div>
+            <span class="status-pill pill-info" id="demoKeyStatus">Ready for input</span>
+          </div>
+          <p class="demo-desc">
+            The browser sensor passively analyzes your keystroke dwell/flight times and mouse trajectory physics in the background.
+            As long as you type and interact normally, your trust score remains healthy and your session stays completely frictionless.
+          </p>
+          <textarea
+            id="demoTextarea"
+            class="demo-textarea"
+            placeholder="Start typing any notes, report summary, or message here to feed live biometric telemetry..."
+          ></textarea>
+
+          <div class="demo-stats-strip">
+            <div class="demo-stat-pill">
+              <span>Keystrokes Captured</span>
+              <strong id="demoKeyCount">0</strong>
+            </div>
+            <div class="demo-stat-pill">
+              <span>Last Key Dwell</span>
+              <strong id="demoLastDwell">— ms</strong>
+            </div>
+            <div class="demo-stat-pill">
+              <span>Last Key Flight</span>
+              <strong id="demoLastFlight">— ms</strong>
+            </div>
+          </div>
+
+          <div class="demo-info-bar">
+            <span>💡 Microsecond keystroke timings are automatically signed and streamed to the ML engine every 3 seconds.</span>
+            <button id="demoBackToOverviewBtn" class="demo-link-btn">View Real-Time Trust Overview →</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Mouse Kinematics Testing Zone</div>
+            <span class="status-pill pill-info" id="demoMouseSpeedPill">0 px/s</span>
+          </div>
+          <p class="demo-desc">
+            Move your mouse around this zone. The sensor captures velocity, acceleration, and jerk without collecting any personal data or screen content.
+          </p>
+          <div id="demoMouseZone" class="demo-mouse-zone">
+            <div style="font-size: 26px; margin-bottom: 8px;">🖱️</div>
+            <div id="demoMouseInfo" style="font-size: 13px;">Move mouse across this area to stream trajectory vectors</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Step-Up MFA Modal -->
+  <div id="mfaModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="font-size:17px; font-weight:700;">Step-Up MFA Oracle</h3>
+        <button id="closeMfaModalBtn" class="btn-secondary" style="height:28px; padding:0 9px;">✕</button>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.45;">
+        Enter the TOTP code to confirm identity and adaptively retrain the baseline with quarantined drift samples (Demo code: <strong>123456</strong>).
+      </p>
+      <input id="mfaCodeInput" class="modal-input" type="text" maxlength="6" placeholder="123456" value="123456" />
+      <div id="mfaModalFeedback" style="font-size:12px; display:none;"></div>
+      <div class="modal-actions">
+        <button id="submitMfaBtn" class="primary-pill-btn" style="flex:1; justify-content:center;">Verify &amp; Retrain Baseline</button>
+        <button id="cancelMfaBtn" class="btn-secondary">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>

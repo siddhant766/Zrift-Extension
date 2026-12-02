@@ -12,7 +12,7 @@ let flightTimes = [];
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.repeat) return;
+    if (overlayHost || e.repeat) return;
     const now = performance.now();
     // Use an anonymous slot key to track dwell duration
     keyPressTimestamps.set("slot_" + (e.which || "active"), now);
@@ -31,6 +31,7 @@ window.addEventListener(
 window.addEventListener(
   "keyup",
   (e) => {
+    if (overlayHost) return;
     const now = performance.now();
     const keySlot = "slot_" + (e.which || "active");
     if (keyPressTimestamps.has(keySlot)) {
@@ -45,7 +46,7 @@ window.addEventListener(
   true
 );
 
-// --- 2. MOUSE KINEMATICS (Velocity, Acceleration, and Jerk) ---
+// --- 2. MOUSE KINEMATICS (Smoothed Velocity, Acceleration, and Jerk) ---
 let prevMouse = null;
 let velocities = [];
 let accelerations = [];
@@ -54,17 +55,21 @@ let jerks = [];
 window.addEventListener(
   "mousemove",
   (e) => {
+    if (overlayHost) return;
     const now = performance.now();
     if (prevMouse) {
       const dt = (now - prevMouse.t) / 1000; // convert to seconds
-      if (dt >= 0.016) {
-        // Sample at ~60 Hz to minimize CPU overhead
+      if (dt >= 0.05) {
+        // Sample at ~20 Hz to prevent 1/dt^3 quantization spikes on normal desktop movement
         const dx = e.clientX - prevMouse.x;
         const dy = e.clientY - prevMouse.y;
         const dist = Math.hypot(dx, dy);
-        const velocity = dist / dt; // px/s
+        if (dist < 2) return;
+
+        const rawVelocity = Math.min(2500, dist / dt); // px/s
+        const velocity = prevMouse.v !== undefined ? prevMouse.v * 0.5 + rawVelocity * 0.5 : rawVelocity;
         const accel = prevMouse.v !== undefined ? (velocity - prevMouse.v) / dt : 0; // px/s²
-        const jerk = prevMouse.a !== undefined ? Math.abs(accel - prevMouse.a) / dt : 0; // px/s³
+        const jerk = prevMouse.a !== undefined ? Math.min(60000, Math.abs(accel - prevMouse.a) / dt) : 0; // px/s³
 
         velocities.push(velocity);
         accelerations.push(accel);
@@ -81,8 +86,14 @@ window.addEventListener(
   { passive: true }
 );
 
-// Statistical helpers
-const mean = (arr) => (arr.length ? +(arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2) : 0);
+// Statistical helpers (median-trimmed mean resists single-frame pointer jitter)
+const mean = (arr) => {
+  if (!arr.length) return 0;
+  const sorted = [...arr].sort((a, b) => a - b);
+  const trim = sorted.length >= 6 ? Math.floor(sorted.length * 0.1) : 0;
+  const slice = sorted.slice(trim, sorted.length - trim);
+  return +(slice.reduce((a, b) => a + b, 0) / slice.length).toFixed(2);
+};
 const stdDev = (arr) => {
   if (arr.length < 2) return 0;
   const m = arr.reduce((a, b) => a + b, 0) / arr.length;
@@ -90,8 +101,9 @@ const stdDev = (arr) => {
   return +Math.sqrt(variance).toFixed(2);
 };
 
-// --- 3. FLUSH BIOMETRIC SUMMARY VECTORS EVERY 5 SECONDS ---
+// --- 3. FLUSH BIOMETRIC SUMMARY VECTORS EVERY 3 SECONDS ---
 setInterval(() => {
+  if (overlayHost) return;
   if (dwellTimes.length === 0 && velocities.length === 0) return;
 
   const payload = {
@@ -119,13 +131,19 @@ setInterval(() => {
   velocities = [];
   accelerations = [];
   jerks = [];
-}, 5000);
+}, 3000);
 
 // --- 4. INLINE STEP-UP MFA OVERLAY ENFORCER (SHADOW DOM ISOLATED) ---
 let overlayHost = null;
 
 function showStepUpOverlay(trustScore, reason) {
   if (overlayHost) return; // Prevent duplicate lock injection
+  dwellTimes = [];
+  flightTimes = [];
+  velocities = [];
+  accelerations = [];
+  jerks = [];
+  prevMouse = null;
 
   overlayHost = document.createElement("div");
   overlayHost.id = "zt-adaptive-lock-host";
