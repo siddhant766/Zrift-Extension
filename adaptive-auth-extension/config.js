@@ -1,4 +1,4 @@
 window.ZRIFT_CONFIG = {
-  BACKEND_URL: "http://127.0.0.1:8000",
-  OTP_SERVICE_URL: "http://127.0.0.1:4000"
+  BACKEND_URL: "https://zrift-ml-backend.onrender.com",
+  OTP_SERVICE_URL: "https://zrift-extension.onrender.com"
 };

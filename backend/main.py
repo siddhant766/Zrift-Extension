@@ -366,8 +366,10 @@ async def simulate_attack():
     trust_score, eval_status, metrics = engine.evaluate_batch(
         synthetic_attack_sample, client_id=engine.last_client_id, bypass_grace=True
     )
-    await asyncio.to_thread(_call_otp_service_sync, "POST", "/api/otp/send", {"source": "lock-trigger"})
     await refresh_otp_state()
+    if not cached_otp_state.get("pendingChallenge", {}).get("active"):
+        await asyncio.to_thread(_call_otp_service_sync, "POST", "/api/otp/send", {"source": "lock-trigger"})
+        await refresh_otp_state()
     record_timeline_point(trust_score, metrics.get("compositeAnomaly", 0.0), eval_status)
     broadcast_snapshot()
     return {

@@ -2,12 +2,16 @@
 // Concept-Drift Adaptive Access Control: Background Service Worker (Live + Phone OTP)
 // ==============================================================================
 
-const BACKEND_URL = "http://127.0.0.1:8000";
-const OTP_SERVICE_URL = "http://127.0.0.1:4000";
+const DEFAULT_BACKEND_URL = "https://zrift-ml-backend.onrender.com";
+const DEFAULT_OTP_SERVICE_URL = "https://zrift-extension.onrender.com";
 const CLIENT_SECRET = "enterprise-client-secret-key";
 const CLIENT_ID = "ext-node-01";
 const TRUST_THRESHOLD = 65;
 const PERIODIC_OTP_ALARM = "zt-periodic-phone-otp";
+
+let BACKEND_URL = DEFAULT_BACKEND_URL;
+let OTP_SERVICE_URL = DEFAULT_OTP_SERVICE_URL;
+let OTP_ADMIN_KEY = "";
 
 let telemetryBuffer = [];
 let tabSwitchCount = 0;
@@ -17,12 +21,35 @@ let backendAvailable = false;
 let lastScheduledTriggerAt = 0;
 let activePhoneNumber = "";
 
+async function loadServiceEndpoints() {
+  const stored = await chrome.storage.local.get(["backendUrl", "otpServiceUrl", "otpAdminKey"]);
+  BACKEND_URL = (stored.backendUrl || DEFAULT_BACKEND_URL).replace(/\/+$/, "");
+  OTP_SERVICE_URL = (stored.otpServiceUrl || DEFAULT_OTP_SERVICE_URL).replace(/\/+$/, "");
+  OTP_ADMIN_KEY = stored.otpAdminKey || "";
+}
+
+function otpHeaders(extra = {}) {
+  const h = { ...extra };
+  if (OTP_ADMIN_KEY) {
+    h["X-Admin-Key"] = OTP_ADMIN_KEY;
+  }
+  return h;
+}
+
+loadServiceEndpoints();
+
+chrome.storage.onChanged.addListener((changes) => {
+  if (changes.backendUrl || changes.otpServiceUrl || changes.otpAdminKey) {
+    loadServiceEndpoints().then(() => syncFromBackend());
+  }
+});
+
 chrome.tabs.onActivated.addListener(() => {
   tabSwitchCount++;
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(["theme"], (existing) => {
+  chrome.storage.local.get(["theme", "backendUrl", "otpServiceUrl", "otpAdminKey"], (existing) => {
     chrome.storage.local.set({
       trustScore: currentTrustScore,
       status: "Awaiting live telemetry",
@@ -34,10 +61,13 @@ chrome.runtime.onInstalled.addListener(() => {
       localTimeline: [],
       localLogs: [],
       otpService: null,
+      backendUrl: existing?.backendUrl || DEFAULT_BACKEND_URL,
+      otpServiceUrl: existing?.otpServiceUrl || DEFAULT_OTP_SERVICE_URL,
+      otpAdminKey: existing?.otpAdminKey || "",
       theme: existing?.theme || "light"
     });
+    loadServiceEndpoints().then(() => syncFromBackend());
   });
-  syncFromBackend();
 });
 
 async function appendLocalTelemetry(score, statusText, eventType, severity) {
@@ -86,34 +116,47 @@ async function signPayload(jsonString) {
     .join("");
 }
 
-async function ensurePhoneOtpDispatched(source = "extension-lock") {
+async function fetchDirectOtpConfig() {
   try {
-    const cfgRes = await fetch(`${OTP_SERVICE_URL}/api/config`);
-    if (cfgRes.ok) {
-      const cfg = await cfgRes.json();
-      activePhoneNumber = cfg.phoneNumber || activePhoneNumber;
-      if (cfg.pendingChallenge?.active) {
-        return { ok: true, phoneNumber: cfg.phoneNumber, simulatedOtp: cfg.pendingChallenge.simulatedOtp || null };
+    const res = await fetch(`${OTP_SERVICE_URL}/api/config`, { headers: otpHeaders() });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return { ...data, connected: true };
+  } catch (_) {
+    return null;
+  }
+}
+
+async function ensurePhoneOtpDispatched(source = "extension-lock", forceNew = false) {
+  await loadServiceEndpoints();
+  try {
+    if (!forceNew) {
+      const cfg = await fetchDirectOtpConfig();
+      if (cfg) {
+        activePhoneNumber = cfg.phoneNumber || activePhoneNumber;
+        if (cfg.pendingChallenge?.active) {
+          return { ok: true, phoneNumber: cfg.phoneNumber };
+        }
       }
     }
     const res = await fetch(`${OTP_SERVICE_URL}/api/otp/send`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: otpHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ source })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, error: data.error || "Configure mobile number at http://127.0.0.1:4000" };
+      return { ok: false, error: data.error || `Configure mobile number at ${OTP_SERVICE_URL}` };
     }
     activePhoneNumber = data.phoneNumber || activePhoneNumber;
-    return { ok: true, phoneNumber: data.phoneNumber, simulatedOtp: data.simulatedOtp || null };
+    return { ok: true, phoneNumber: data.phoneNumber };
   } catch (_) {
-    return { ok: false, error: "OTP SMS service offline (http://127.0.0.1:4000)" };
+    return { ok: false, error: `OTP SMS service unreachable (${OTP_SERVICE_URL})` };
   }
 }
 
 async function syncPeriodicAlarm(otpService) {
-  if (!otpService || !otpService.connected && !otpService.nextTriggerAt) return;
+  if (!otpService || (!otpService.connected && !otpService.nextTriggerAt)) return;
   const nextAt = Number(otpService.nextTriggerAt || 0);
   if (nextAt > Date.now() && nextAt !== lastScheduledTriggerAt) {
     lastScheduledTriggerAt = nextAt;
@@ -122,25 +165,33 @@ async function syncPeriodicAlarm(otpService) {
   }
 }
 
-// Pull authoritative live state from FastAPI backend + otplib SMS service
+// Pull authoritative live state from FastAPI backend + direct otplib SMS service
 async function syncFromBackend(activeTabId = null) {
+  await loadServiceEndpoints();
+  let data = null;
   try {
     const res = await fetch(`${BACKEND_URL}/api/v1/dashboard/metrics`);
-    if (!res.ok) {
+    if (res.ok) {
+      data = await res.json();
+      backendAvailable = true;
+      currentTrustScore = Number(data.trustScore ?? currentTrustScore);
+    } else {
       backendAvailable = false;
-      await chrome.storage.local.set({ backendConnected: false });
-      return null;
     }
-    const data = await res.json();
-    backendAvailable = true;
-    currentTrustScore = Number(data.trustScore ?? currentTrustScore);
+  } catch (_) {
+    backendAvailable = false;
+  }
 
-    const otpSvc = data.otpService || null;
-    if (otpSvc?.phoneNumber) {
-      activePhoneNumber = otpSvc.phoneNumber;
-    }
-    await syncPeriodicAlarm(otpSvc);
+  // Always prefer direct live OTP service state so extension & OTP portal stay 100% identical
+  const directOtp = await fetchDirectOtpConfig();
+  const otpSvc = directOtp || data?.otpService || null;
 
+  if (otpSvc?.phoneNumber) {
+    activePhoneNumber = otpSvc.phoneNumber;
+  }
+  await syncPeriodicAlarm(otpSvc);
+
+  if (data) {
     const statusText = data.lastStatus || (currentTrustScore < TRUST_THRESHOLD ? "Lock Enforced" : "Calibrated");
     await chrome.storage.local.set({
       trustScore: currentTrustScore,
@@ -156,29 +207,31 @@ async function syncFromBackend(activeTabId = null) {
       cryptoStatus: data.cryptoStatus || null,
       otpService: otpSvc
     });
-
-    const autoSchedulePending = Boolean(
-      otpSvc?.pendingChallenge?.active &&
-        (otpSvc.pendingChallenge.source === "auto-schedule" || otpSvc.pendingChallenge.source === "admin")
-    );
-
-    if ((currentTrustScore < TRUST_THRESHOLD || autoSchedulePending) && !isLocked) {
-      isLocked = true;
-      const reason = autoSchedulePending
-        ? `Scheduled ${otpSvc.intervalMinutes || 30}-minute continuous phone OTP verification.`
-        : statusText;
-      await ensurePhoneOtpDispatched(autoSchedulePending ? "auto-schedule" : "drift-lock");
-      triggerLockOverlay(activeTabId, currentTrustScore, reason, activePhoneNumber);
-    } else if (currentTrustScore >= TRUST_THRESHOLD && !autoSchedulePending && isLocked) {
-      isLocked = false;
-      releaseActiveTabLock(activeTabId);
-    }
-    return data;
-  } catch (_) {
-    backendAvailable = false;
-    await chrome.storage.local.set({ backendConnected: false });
-    return null;
+  } else {
+    await chrome.storage.local.set({
+      backendConnected: false,
+      otpService: otpSvc
+    });
   }
+
+  const autoSchedulePending = Boolean(
+    otpSvc?.pendingChallenge?.active &&
+      (otpSvc.pendingChallenge.source === "auto-schedule" || otpSvc.pendingChallenge.source === "admin")
+  );
+
+  if ((currentTrustScore < TRUST_THRESHOLD || autoSchedulePending) && !isLocked) {
+    isLocked = true;
+    const reason = autoSchedulePending
+      ? `Scheduled ${otpSvc.intervalMinutes || 30}-minute continuous phone OTP verification.`
+      : (data?.lastStatus || "Continuous behavioral verification required.");
+    await ensurePhoneOtpDispatched(autoSchedulePending ? "auto-schedule" : "drift-lock");
+    await triggerLockOverlay(activeTabId, currentTrustScore, reason, activePhoneNumber);
+  } else if (currentTrustScore >= TRUST_THRESHOLD && !autoSchedulePending && isLocked) {
+    isLocked = false;
+    await releaseActiveTabLock(activeTabId);
+  }
+
+  return data;
 }
 
 // Chrome Alarm handler for adjustable 10–60 minute periodic OTP verification
@@ -186,10 +239,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== PERIODIC_OTP_ALARM) return;
   const dispatch = await ensurePhoneOtpDispatched("auto-schedule");
   isLocked = true;
-  triggerLockOverlay(
+  await triggerLockOverlay(
     null,
     currentTrustScore,
-    "Scheduled continuous verification: enter the fresh OTP sent to your mobile.",
+    "Scheduled continuous verification: enter the OTP sent to your mobile.",
     dispatch.phoneNumber || activePhoneNumber
   );
   await syncFromBackend();
@@ -198,6 +251,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 async function flushTelemetryBatch(activeTabId) {
   if (telemetryBuffer.length === 0) return;
 
+  await loadServiceEndpoints();
   const batch = [...telemetryBuffer];
   telemetryBuffer = [];
 
@@ -276,7 +330,7 @@ async function flushTelemetryBatch(activeTabId) {
     if (currentTrustScore < TRUST_THRESHOLD && !isLocked) {
       isLocked = true;
       const dispatch = await ensurePhoneOtpDispatched("drift-lock");
-      triggerLockOverlay(
+      await triggerLockOverlay(
         activeTabId,
         currentTrustScore,
         "Behavioral anomaly deviation exceeded threshold",
@@ -290,10 +344,19 @@ async function flushTelemetryBatch(activeTabId) {
 }
 
 function isControlPlaneUrl(url = "") {
-  return (
-    /^https?:\/\/(127\.0\.0\.1|localhost):(3000|4000|8000)(\/|$)/i.test(url) ||
-    /^https:\/\/(drift-extention\.vercel\.app|zrift-[^/]+\.onrender\.com)(\/|$)/i.test(url)
-  );
+  if (/^https?:\/\/(127\.0\.0\.1|localhost):(3000|4000|8000)(\/|$)/i.test(url)) {
+    return true;
+  }
+  if (/^https:\/\/(drift-extention\.vercel\.app|zrift-extension\.onrender\.com|zrift-[^/]+\.onrender\.com)(\/|$)/i.test(url)) {
+    return true;
+  }
+  if (OTP_SERVICE_URL && url.startsWith(OTP_SERVICE_URL)) {
+    return true;
+  }
+  if (BACKEND_URL && url.startsWith(BACKEND_URL)) {
+    return true;
+  }
+  return false;
 }
 
 async function triggerLockOverlay(tabId, score, reason, phoneNumber = "") {
@@ -333,7 +396,6 @@ async function triggerLockOverlay(tabId, score, reason, phoneNumber = "") {
     await chrome.tabs.sendMessage(targetTabId, lockPayload);
     return true;
   } catch (_) {
-    // Fallback for already-open tabs or post-reload orphaned scripts
     try {
       await chrome.scripting.executeScript({
         target: { tabId: targetTabId },
@@ -356,7 +418,7 @@ async function releaseActiveTabLock(tabId) {
   }
   if (targetTabId) {
     try {
-      chrome.tabs.sendMessage(targetTabId, { type: "RELEASE_LOCK" });
+      await chrome.tabs.sendMessage(targetTabId, { type: "RELEASE_LOCK" });
     } catch (_) {}
   }
   try {
@@ -404,28 +466,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.type === "UPDATE_ENDPOINTS") {
+    (async () => {
+      await chrome.storage.local.set({
+        backendUrl: (message.backendUrl || DEFAULT_BACKEND_URL).replace(/\/+$/, ""),
+        otpServiceUrl: (message.otpServiceUrl || DEFAULT_OTP_SERVICE_URL).replace(/\/+$/, ""),
+        otpAdminKey: message.otpAdminKey || ""
+      });
+      await loadServiceEndpoints();
+      await syncFromBackend();
+      sendResponse({ ok: true, backendUrl: BACKEND_URL, otpServiceUrl: OTP_SERVICE_URL });
+    })();
+    return true;
+  }
+
   if (message.type === "RESEND_PHONE_OTP") {
     (async () => {
-      try {
-        const res = await fetch(`${OTP_SERVICE_URL}/api/otp/send`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ source: "extension-resend" })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok) {
-          activePhoneNumber = data.phoneNumber || activePhoneNumber;
-          await syncFromBackend(sender.tab?.id);
-          sendResponse({
-            ok: true,
-            phoneNumber: data.phoneNumber,
-            simulatedOtp: data.simulatedOtp || null
-          });
-        } else {
-          sendResponse({ ok: false, error: data.error || "Failed to send OTP" });
-        }
-      } catch (_) {
-        sendResponse({ ok: false, error: "OTP SMS service offline (http://127.0.0.1:4000)" });
+      await loadServiceEndpoints();
+      const res = await ensurePhoneOtpDispatched("extension-resend", true);
+      if (res.ok) {
+        await syncFromBackend(sender.tab?.id);
+        sendResponse({ ok: true, phoneNumber: res.phoneNumber });
+      } else {
+        sendResponse({ ok: false, error: res.error });
       }
     })();
     return true;
@@ -433,36 +496,41 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "VERIFY_STEP_UP") {
     (async () => {
+      await loadServiceEndpoints();
       let verified = false;
       let errMessage = "Invalid or expired phone OTP.";
+
+      // Verify directly against the authoritative OTP service URL first so it always matches the OTP portal
       try {
-        const res = await fetch(`${BACKEND_URL}/api/v1/verify-step-up`, {
+        const otpRes = await fetch(`${OTP_SERVICE_URL}/api/otp/verify`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            clientId: CLIENT_ID,
-            totpCode: message.code
-          })
+          headers: otpHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ otp: message.code })
         });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.verified) {
+        const otpData = await otpRes.json().catch(() => ({}));
+        if (otpRes.ok && otpData.verified) {
           verified = true;
+          // Also notify FastAPI ML core to reset & adapt baseline cleanly
+          fetch(`${BACKEND_URL}/api/v1/reset-baseline`, { method: "POST" }).catch(() => undefined);
         } else {
-          errMessage = data.detail || errMessage;
+          errMessage = otpData.error || errMessage;
         }
       } catch (_) {
-        // Direct fallback to otplib SMS service if FastAPI backend is offline
+        // Fallback to backend verify-step-up if direct OTP service fetch failed
         try {
-          const otpRes = await fetch(`${OTP_SERVICE_URL}/api/otp/verify`, {
+          const res = await fetch(`${BACKEND_URL}/api/v1/verify-step-up`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ otp: message.code })
+            body: JSON.stringify({
+              clientId: CLIENT_ID,
+              totpCode: message.code
+            })
           });
-          const otpData = await otpRes.json().catch(() => ({}));
-          if (otpRes.ok && otpData.verified) {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.verified) {
             verified = true;
           } else {
-            errMessage = otpData.error || errMessage;
+            errMessage = data.detail || errMessage;
           }
         } catch (__) {
           errMessage = "OTP verification services unreachable.";
@@ -490,23 +558,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "SIMULATE_DRIFT") {
     (async () => {
-      let reason = "Simulated Adversarial Drift: High-entropy mouse path & key dwell shift";
+      await loadServiceEndpoints();
+      const dispatch = await ensurePhoneOtpDispatched("simulate-drift", false);
+      const reason = "Simulated Adversarial Drift: High-entropy mouse path & key dwell shift";
       isLocked = true;
       currentTrustScore = 20;
 
-      // Show the Phone OTP lock popup immediately before popup closes
-      await triggerLockOverlay(message.tabId, currentTrustScore, reason, activePhoneNumber);
+      await triggerLockOverlay(
+        message.tabId,
+        currentTrustScore,
+        reason,
+        dispatch.phoneNumber || activePhoneNumber
+      );
 
       try {
         const res = await fetch(`${BACKEND_URL}/api/v1/simulate-attack`, { method: "POST" });
         if (res.ok) {
           const data = await res.json();
           currentTrustScore = data.trustScore ?? 20;
-          reason = data.status || reason;
           await syncFromBackend(message.tabId);
         }
       } catch (_) {
-        await ensurePhoneOtpDispatched("simulate-drift");
         await chrome.storage.local.set({
           trustScore: currentTrustScore,
           status: "Adversarial Drift Simulated (Phone OTP Required)"
@@ -521,6 +593,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === "RESET_BASELINE") {
     (async () => {
+      await loadServiceEndpoints();
       isLocked = false;
       telemetryBuffer = [];
       currentTrustScore = 96;
@@ -534,7 +607,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
         await appendLocalTelemetry(currentTrustScore, "Session baseline reset & lock released", "BASELINE_RESET", "INFO");
       }
-      releaseActiveTabLock(message.tabId);
+      await releaseActiveTabLock(message.tabId);
       sendResponse({ ok: true });
     })();
     return true;

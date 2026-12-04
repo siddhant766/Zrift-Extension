@@ -349,9 +349,7 @@ function showStepUpOverlay(trustScore, reason, phoneNumber = "") {
       if (res && res.ok) {
         if (res.phoneNumber && phoneTarget) phoneTarget.textContent = res.phoneNumber;
         if (otpHint) {
-          otpHint.textContent = res.simulatedOtp
-            ? `SMS sent to ${res.phoneNumber} (Simulator OTP: ${res.simulatedOtp})`
-            : `Fresh OTP sent to ${res.phoneNumber || "your mobile phone"}.`;
+          otpHint.textContent = `Fresh OTP sent to ${res.phoneNumber || "your mobile phone"}. Enter the code from your phone / OTP service.`;
           otpHint.style.color = "#4ade80";
         }
       } else {

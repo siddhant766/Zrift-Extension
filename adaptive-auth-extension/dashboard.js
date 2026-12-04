@@ -26,10 +26,15 @@ const DEFAULT_BACKEND_URL =
   window.location.protocol.startsWith("http") &&
   ["127.0.0.1", "localhost"].includes(window.location.hostname)
     ? window.location.origin
-    : "http://127.0.0.1:8000";
+    : "https://zrift-ml-backend.onrender.com";
 
-const BACKEND_URL = resolveRuntimeUrl("backend", "zrift_backend_url", "BACKEND_URL", DEFAULT_BACKEND_URL);
-const OTP_SERVICE_URL = resolveRuntimeUrl("otp", "zrift_otp_url", "OTP_SERVICE_URL", "http://127.0.0.1:4000");
+let BACKEND_URL = resolveRuntimeUrl("backend", "zrift_backend_url", "BACKEND_URL", DEFAULT_BACKEND_URL);
+let OTP_SERVICE_URL = resolveRuntimeUrl(
+  "otp",
+  "zrift_otp_url",
+  "OTP_SERVICE_URL",
+  "https://zrift-extension.onrender.com"
+);
 const hasChromeStorage = typeof chrome !== "undefined" && chrome.storage && chrome.storage.local;
 const hasChromeRuntime = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
 
@@ -662,12 +667,10 @@ function renderOtpSection() {
     if (!el) return;
     if (!otp.connected) {
       el.className = "status-pill pill-critical";
-      el.textContent = "OTP Service Offline (:4000)";
+      el.textContent = "OTP Service Offline";
     } else if (otp.pendingChallenge?.active) {
       el.className = "status-pill pill-warning";
-      el.textContent = otp.pendingChallenge.simulatedOtp
-        ? `Awaiting OTP (Sim: ${otp.pendingChallenge.simulatedOtp})`
-        : "Awaiting Phone OTP";
+      el.textContent = "Awaiting Phone OTP";
     } else if (!otp.phoneNumber) {
       el.className = "status-pill pill-warning";
       el.textContent = "Set Mobile Number";
@@ -682,10 +685,7 @@ function renderOtpSection() {
   const mfaDesc = document.getElementById("mfaModalDesc");
   if (mfaDesc) {
     const target = otp.phoneNumber ? `<strong>${otp.phoneNumber}</strong>` : "your registered mobile phone";
-    const simTip = otp.pendingChallenge?.simulatedOtp
-      ? ` <span style="color:var(--accent-blue); font-weight:600;">(Simulator OTP: ${otp.pendingChallenge.simulatedOtp})</span>`
-      : "";
-    mfaDesc.innerHTML = `Enter the 6-digit <strong>otplib</strong> OTP sent to ${target} to confirm identity and retrain the baseline.${simTip}`;
+    mfaDesc.innerHTML = `Enter the 6-digit <strong>otplib</strong> OTP sent to ${target} to confirm identity and retrain the baseline.`;
   }
 
   const histList = document.getElementById("otpHistoryList");
@@ -773,8 +773,7 @@ async function triggerPhoneOtpNow(feedbackId = null) {
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const simNote = data.simulatedOtp ? ` (Simulator OTP: ${data.simulatedOtp})` : "";
-      const msg = `OTP sent to ${data.phoneNumber} via ${data.provider}${simNote}`;
+      const msg = `OTP sent to ${data.phoneNumber} via ${data.provider}. Check your phone / OTP portal.`;
       setFb(msg, true);
       appendAssistantMessage("bot", msg);
       fetchDashboardData();
@@ -964,6 +963,53 @@ document.addEventListener("DOMContentLoaded", () => {
   const smsLink = document.getElementById("smsGatewayLink");
   if (smsLink) smsLink.href = OTP_SERVICE_URL;
 
+  const cfgBackendInput = document.getElementById("cfgBackendUrlInput");
+  const cfgOtpInput = document.getElementById("cfgOtpUrlInput");
+  if (cfgBackendInput) cfgBackendInput.value = BACKEND_URL;
+  if (cfgOtpInput) cfgOtpInput.value = OTP_SERVICE_URL;
+
+  if (hasChromeStorage) {
+    chrome.storage.local.get(["backendUrl", "otpServiceUrl"], (res) => {
+      if (res.backendUrl) {
+        BACKEND_URL = res.backendUrl.replace(/\/+$/, "");
+        if (cfgBackendInput) cfgBackendInput.value = BACKEND_URL;
+        if (docsLink) docsLink.href = `${BACKEND_URL}/docs`;
+      }
+      if (res.otpServiceUrl) {
+        OTP_SERVICE_URL = res.otpServiceUrl.replace(/\/+$/, "");
+        if (cfgOtpInput) cfgOtpInput.value = OTP_SERVICE_URL;
+        if (smsLink) smsLink.href = OTP_SERVICE_URL;
+      }
+    });
+  }
+
+  document.getElementById("saveEndpointsBtn")?.addEventListener("click", () => {
+    const nextBackend = (cfgBackendInput?.value.trim() || DEFAULT_BACKEND_URL).replace(/\/+$/, "");
+    const nextOtp = (cfgOtpInput?.value.trim() || OTP_SERVICE_URL).replace(/\/+$/, "");
+    BACKEND_URL = nextBackend;
+    OTP_SERVICE_URL = nextOtp;
+    try {
+      localStorage.setItem("zrift_backend_url", nextBackend);
+      localStorage.setItem("zrift_otp_url", nextOtp);
+    } catch (_) {}
+    if (docsLink) docsLink.href = `${BACKEND_URL}/docs`;
+    if (smsLink) smsLink.href = OTP_SERVICE_URL;
+    if (hasChromeRuntime) {
+      chrome.runtime.sendMessage({
+        type: "UPDATE_ENDPOINTS",
+        backendUrl: nextBackend,
+        otpServiceUrl: nextOtp
+      });
+    }
+    const fb = document.getElementById("endpointsFeedback");
+    if (fb) {
+      fb.style.color = "var(--accent-green)";
+      fb.textContent = "Saved endpoints and synced with extension background worker.";
+    }
+    connectLiveStream();
+    fetchDashboardData();
+  });
+
   document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
@@ -997,9 +1043,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (fb && res) {
       fb.style.display = "block";
       fb.style.color = "var(--accent-green)";
-      fb.textContent = res.simulatedOtp
-        ? `Sent to ${res.phoneNumber} (Simulator OTP: ${res.simulatedOtp})`
-        : `Fresh OTP sent to ${res.phoneNumber}`;
+      fb.textContent = `Fresh OTP sent to ${res.phoneNumber}. Check your phone / OTP portal.`;
     }
   });
 

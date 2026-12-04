@@ -1772,6 +1772,27 @@
 
         <div class="card">
           <div class="card-header">
+            <div class="card-title">Connected Service Endpoints</div>
+            <span class="status-pill pill-info">Syncs Extension &amp; Portal</span>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap:12px; align-items:end;">
+            <div>
+              <label for="cfgBackendUrlInput" style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:5px;">ML Backend URL</label>
+              <input id="cfgBackendUrlInput" type="url" placeholder="https://zrift-ml-backend.onrender.com" style="width:100%; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:12.5px;" />
+            </div>
+            <div>
+              <label for="cfgOtpUrlInput" style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:5px;">otplib OTP Service URL</label>
+              <input id="cfgOtpUrlInput" type="url" placeholder="https://zrift-extension.onrender.com" style="width:100%; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:12.5px;" />
+            </div>
+            <div>
+              <button id="saveEndpointsBtn" class="primary-pill-btn">Save Endpoints</button>
+            </div>
+          </div>
+          <div id="endpointsFeedback" style="font-size:12px; font-weight:600; margin-top:8px; min-height:16px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
             <div class="card-title">Live Mobile SMS Dispatch &amp; Verification History</div>
             <span id="otpHistoryCountPill" class="status-pill pill-info">0 dispatches</span>
           </div>
