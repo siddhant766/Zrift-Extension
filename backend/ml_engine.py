@@ -39,8 +39,22 @@ class ConceptDriftBiometricEngine:
         self.quarantine_buffer: List[Dict[str, float]] = []
 
         # Rolling trust score (0 - 100)
-        self.trust_score: float = 96.0
+        self.trust_score: float = 100.0
         self.trust_threshold: float = 65.0
+
+        # Lock & Step-Up OTP Attempt Analytics (0 - 5 max attempts, 3 wrong -> window close)
+        self.is_locked: bool = False
+        self.otp_max_attempts: int = 5
+        self.window_close_threshold: int = 3
+        self.otp_failed_attempts: int = 0
+        self.otp_lockout_exhausted: bool = False
+        self.otp_total_attempts: int = 0
+        self.otp_successful_verifications: int = 0
+        self.otp_total_failures: int = 0
+        self.otp_window_closes_triggered: int = 0
+        self.otp_last_attempt_at: Optional[str] = None
+        self.otp_last_attempt_source: Optional[str] = None
+        self.otp_attempt_history: List[Dict[str, Any]] = []
 
         # Live telemetry tracking
         self.drift_magnitude: float = 0.0
@@ -163,7 +177,7 @@ class ConceptDriftBiometricEngine:
         if not bypass_grace and time.time() < self.post_mfa_grace_until:
             self._adapt_feature_stats(samples, alpha=0.35)
             self.consecutive_anomalies = 0
-            self.trust_score = min(98.0, max(92.0, self.trust_score))
+            self.trust_score = min(100.0, max(92.0, self.trust_score))
             status = "Calibrating: Adapting baseline to verified user hardware"
             self.verified_samples.extend(samples)
             if len(self.verified_samples) > 200:
@@ -176,7 +190,7 @@ class ConceptDriftBiometricEngine:
         elif anomaly_metric < 1.8:
             self.consecutive_anomalies = 0
             recovery_delta = min(2.0, (1.8 - anomaly_metric) * 2)
-            self.trust_score = min(98.0, self.trust_score + recovery_delta)
+            self.trust_score = min(100.0, self.trust_score + recovery_delta)
             status = "Verified: Keystroke & mouse trajectory align with user baseline"
             self.verified_samples.extend(samples)
             if len(self.verified_samples) > 200:
@@ -189,20 +203,23 @@ class ConceptDriftBiometricEngine:
         elif anomaly_metric < 3.2:
             self.consecutive_anomalies = 0
             penalty = anomaly_metric * 8.5
-            self.trust_score = max(55.0, self.trust_score - penalty)
+            self.trust_score = max(0.0, min(100.0, self.trust_score - penalty))
+            if self.trust_score < self.trust_threshold:
+                self.is_locked = True
             status = "Drift Warning: Behavioral variation observed"
             self.quarantine_buffer.extend(samples)
             self.log_event("DRIFT_WARNING", f"Moderate drift detected (Anomaly Z: {self.drift_magnitude})", "WARNING")
         elif not bypass_grace and anomaly_metric < 8.0 and self.consecutive_anomalies == 0:
             self.consecutive_anomalies = 1
-            self.trust_score = max(68.0, self.trust_score - 16.0)
+            self.trust_score = max(0.0, min(100.0, max(68.0, self.trust_score - 16.0)))
             status = "Drift Warning: Elevated single-window variance observed"
             self.quarantine_buffer.extend(samples)
             self.log_event("DRIFT_WARNING", f"Single-batch spike observed (Anomaly Z: {self.drift_magnitude})", "WARNING")
         else:
             self.consecutive_anomalies += 1
-            penalty = anomaly_metric * 14.0
-            self.trust_score = max(20.0, self.trust_score - penalty)
+            penalty = min(50.0, anomaly_metric * 10.0)
+            self.trust_score = max(0.0, round(self.trust_score - penalty, 1))
+            self.is_locked = True
             status = "ADVERSARIAL_ANOMALY: High deviation detected. Session lock triggered."
             self.quarantine_buffer.extend(samples)
             self.log_event("ADVERSARIAL_DRIFT", f"Severe deviation detected (Anomaly Z: {self.drift_magnitude}). Lock enforced.", "CRITICAL")
@@ -223,19 +240,135 @@ class ConceptDriftBiometricEngine:
 
         return round(self.trust_score, 1), status, metrics
 
-    def verify_mfa_and_adapt_baseline(self, success: bool) -> Tuple[bool, str]:
+    def get_otp_analytics(self) -> Dict[str, Any]:
+        """Return live OTP verification, attempt-limit, and trust-impact analytics."""
+        return {
+            "isLocked": self.is_locked,
+            "totalAttempts": self.otp_total_attempts,
+            "successfulVerifications": self.otp_successful_verifications,
+            "failedAttempts": self.otp_total_failures,
+            "currentStreakFailures": self.otp_failed_attempts,
+            "maxAttempts": self.otp_max_attempts,
+            "remainingAttempts": max(0, self.otp_max_attempts - self.otp_failed_attempts),
+            "windowCloseThreshold": self.window_close_threshold,
+            "windowClosesTriggered": self.otp_window_closes_triggered,
+            "lockoutExhausted": self.otp_lockout_exhausted,
+            "trustPenaltyPerFailure": 10,
+            "lastAttemptAt": self.otp_last_attempt_at,
+            "lastAttemptSource": self.otp_last_attempt_source,
+            "recentAttempts": self.otp_attempt_history[:20],
+        }
+
+    def verify_mfa_and_adapt_baseline(self, success: bool, source: str = "extension") -> Tuple[bool, str, Dict[str, Any]]:
         """
         Human-in-the-Loop Step-Up MFA Oracle.
-        Defends against adversarial model poisoning:
-        - If MFA is successful: The quarantined drifted samples are confirmed to be BENIGN
-          and merged via EMA into the calibrated baseline.
-        - If MFA fails: The quarantined data is discarded.
+        Enforces max 5 OTP attempts, Chrome window closure at 3 failures, and -10 trust per failed OTP (0..100).
         """
+        now_str = time.strftime("%H:%M:%S")
+        self.otp_last_attempt_at = now_str
+        self.otp_last_attempt_source = source
+
+        if self.otp_lockout_exhausted or self.otp_failed_attempts >= self.otp_max_attempts:
+            self.otp_lockout_exhausted = True
+            self.is_locked = True
+            self.log_event(
+                "OTP_LOCKOUT_BLOCKED",
+                "Blocked OTP attempt: maximum 5 failed attempts reached. Admin baseline reset required.",
+                "CRITICAL",
+            )
+            return (
+                False,
+                "Maximum 5 wrong OTP attempts exceeded. Session permanently locked — Admin Baseline Reset required.",
+                {
+                    "failedAttempts": self.otp_failed_attempts,
+                    "maxAttempts": self.otp_max_attempts,
+                    "remainingAttempts": 0,
+                    "windowCloseThreshold": self.window_close_threshold,
+                    "shouldCloseWindow": False,
+                    "lockoutExhausted": True,
+                    "trustScore": round(self.trust_score, 1),
+                },
+            )
+
         if not success:
             discarded_count = len(self.quarantine_buffer)
             self.quarantine_buffer.clear()
-            self.log_event("MFA_FAILED", f"Failed Step-Up MFA attempt. Discarded {discarded_count} poisoned samples.", "CRITICAL")
-            return False, "MFA Verification Failed. Quarantined data purged to prevent baseline poisoning."
+            self.otp_total_attempts += 1
+            self.otp_total_failures += 1
+            self.otp_failed_attempts += 1
+            self.is_locked = True
+            self.trust_score = round(max(0.0, self.trust_score - 10.0), 1)
+            remaining = max(0, self.otp_max_attempts - self.otp_failed_attempts)
+            should_close_window = self.otp_failed_attempts == self.window_close_threshold
+            if should_close_window:
+                self.otp_window_closes_triggered += 1
+            if self.otp_failed_attempts >= self.otp_max_attempts:
+                self.otp_lockout_exhausted = True
+
+            outcome = (
+                "LOCKOUT_EXHAUSTED"
+                if self.otp_lockout_exhausted
+                else "WINDOW_CLOSED"
+                if should_close_window
+                else "FAILED"
+            )
+            self.otp_attempt_history.insert(
+                0,
+                {
+                    "timestamp": now_str,
+                    "status": outcome,
+                    "attemptNumber": self.otp_failed_attempts,
+                    "maxAttempts": self.otp_max_attempts,
+                    "remainingAttempts": remaining,
+                    "trustScore": round(self.trust_score, 1),
+                    "trustDelta": -10,
+                    "source": source,
+                },
+            )
+            if len(self.otp_attempt_history) > 30:
+                self.otp_attempt_history.pop()
+
+            if should_close_window:
+                self.last_eval_status = f"3 wrong OTP attempts — closing Chrome window (Trust: {self.trust_score}%)"
+                self.log_event(
+                    "OTP_WINDOW_CLOSED",
+                    f"3rd wrong OTP attempt ({self.otp_failed_attempts}/{self.otp_max_attempts}). Trust decreased by 10 to {self.trust_score}%. Closing Chrome window.",
+                    "CRITICAL",
+                )
+            elif self.otp_lockout_exhausted:
+                self.last_eval_status = f"Max 5 wrong OTP attempts exhausted (Trust: {self.trust_score}%)"
+                self.log_event(
+                    "OTP_LOCKOUT_EXHAUSTED",
+                    f"5/5 wrong OTP attempts exhausted. Trust at {self.trust_score}%. Admin reset required.",
+                    "CRITICAL",
+                )
+            else:
+                self.last_eval_status = f"Wrong OTP attempt {self.otp_failed_attempts}/{self.otp_max_attempts} (Trust: {self.trust_score}%)"
+                self.log_event(
+                    "MFA_FAILED",
+                    f"Wrong OTP ({self.otp_failed_attempts}/{self.otp_max_attempts}). Trust -10 -> {self.trust_score}%. Discarded {discarded_count} samples.",
+                    "CRITICAL",
+                )
+
+            return (
+                False,
+                (
+                    "3 wrong OTP attempts reached. Closing Chrome window!"
+                    if should_close_window
+                    else "Maximum 5 OTP attempts exceeded. Session locked — reset baseline from Admin Dashboard."
+                    if self.otp_lockout_exhausted
+                    else f"Invalid OTP ({self.otp_failed_attempts}/{self.otp_max_attempts} failed, {remaining} left). Trust decreased by 10."
+                ),
+                {
+                    "failedAttempts": self.otp_failed_attempts,
+                    "maxAttempts": self.otp_max_attempts,
+                    "remainingAttempts": remaining,
+                    "windowCloseThreshold": self.window_close_threshold,
+                    "shouldCloseWindow": should_close_window,
+                    "lockoutExhausted": self.otp_lockout_exhausted,
+                    "trustScore": round(self.trust_score, 1),
+                },
+            )
 
         if self.quarantine_buffer:
             self._adapt_feature_stats(self.quarantine_buffer, alpha=0.85)
@@ -245,14 +378,47 @@ class ConceptDriftBiometricEngine:
             self.quarantine_buffer.clear()
             self.total_retraining_events += 1
 
+        self.otp_total_attempts += 1
+        self.otp_successful_verifications += 1
+        self.otp_failed_attempts = 0
+        self.otp_lockout_exhausted = False
+        self.is_locked = False
         self.consecutive_anomalies = 0
         self.post_mfa_grace_until = time.time() + 20.0
-        self.trust_score = 96.0
+        self.trust_score = 100.0
         self.drift_magnitude = 0.0
         self.last_eval_status = "Identity Confirmed. Baseline adaptively retrained."
+        self.otp_attempt_history.insert(
+            0,
+            {
+                "timestamp": now_str,
+                "status": "VERIFIED",
+                "attemptNumber": 0,
+                "maxAttempts": self.otp_max_attempts,
+                "remainingAttempts": self.otp_max_attempts,
+                "trustScore": 100.0,
+                "trustDelta": 0,
+                "source": source,
+            },
+        )
+        if len(self.otp_attempt_history) > 30:
+            self.otp_attempt_history.pop()
+
         self.log_event(
             "BASELINE_RETRAINED",
-            f"Step-Up MFA Passed. Retrained baseline with benign drift (Event #{self.total_retraining_events})",
+            f"Step-Up MFA Passed. Trust restored to 100%. Retrained baseline (Event #{self.total_retraining_events})",
             "SUCCESS",
         )
-        return True, "Identity Confirmed. Baseline adaptively retrained to accommodate benign drift."
+        return (
+            True,
+            "Identity Confirmed. Baseline adaptively retrained to accommodate benign drift.",
+            {
+                "failedAttempts": 0,
+                "maxAttempts": self.otp_max_attempts,
+                "remainingAttempts": self.otp_max_attempts,
+                "windowCloseThreshold": self.window_close_threshold,
+                "shouldCloseWindow": False,
+                "lockoutExhausted": False,
+                "trustScore": 100.0,
+            },
+        )

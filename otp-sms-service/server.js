@@ -330,7 +330,7 @@ function createApp(dataFilePath, adminKey = process.env.ADMIN_API_KEY || "") {
     }
   });
 
-  app.post("/api/otp/verify", requireAdminKey, otpVerifyLimiter, (req, res) => {
+  app.post("/api/otp/verify", otpVerifyLimiter, (req, res) => {
     const token = String(req.body?.otp || "").trim();
     if (!/^\d{6}$/.test(token)) {
       return res.status(400).json({ verified: false, error: "OTP must be 6 digits." });

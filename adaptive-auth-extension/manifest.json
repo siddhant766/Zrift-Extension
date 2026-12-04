@@ -41,7 +41,7 @@
         "https://drift-extention.vercel.app/*"
       ],
       "js": ["content.js"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ]
 }

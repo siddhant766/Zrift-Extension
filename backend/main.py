@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Set, Optional, Tuple
 from fastapi import FastAPI, Request, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse, RedirectResponse, Response, JSONResponse
 from pydantic import BaseModel
 
 from ml_engine import ConceptDriftBiometricEngine
@@ -108,6 +108,7 @@ def build_dashboard_snapshot() -> Dict[str, Any]:
     return {
         "trustScore": round(engine.trust_score, 1),
         "threshold": engine.trust_threshold,
+        "isLocked": engine.is_locked,
         "driftMagnitude": engine.drift_magnitude,
         "retrainingEvents": engine.total_retraining_events,
         "quarantinedCount": len(engine.quarantine_buffer),
@@ -120,6 +121,7 @@ def build_dashboard_snapshot() -> Dict[str, Any]:
         "latestMetrics": engine.last_z_scores,
         "cryptoStatus": crypto_state,
         "otpService": cached_otp_state,
+        "otpAnalytics": engine.get_otp_analytics(),
         "timeline": history_timeline[-25:],
         "auditLog": engine.audit_log[:25],
         "serverTime": time.strftime("%H:%M:%S"),
@@ -163,6 +165,13 @@ def verify_hmac_signature(raw_body: bytes, provided_signature: str) -> bool:
 class StepUpRequest(BaseModel):
     clientId: str
     totpCode: str
+    source: str = "extension"
+
+
+class OtpAttemptRecordRequest(BaseModel):
+    clientId: str = "ext-node-01"
+    success: bool
+    source: str = "extension-direct"
 
 
 class OtpIntervalRequest(BaseModel):
@@ -246,21 +255,58 @@ async def ingest_telemetry(
 async def verify_step_up(body: StepUpRequest):
     """
     Step-Up MFA Oracle backed by the standalone otplib Mobile SMS Service.
-    Verifies the dynamic OTP delivered to the user's phone number.
+    Enforces max 5 attempts, window close flag at 3 failures, and -10 trust penalty per wrong OTP.
     """
+    if engine.otp_lockout_exhausted or engine.otp_failed_attempts >= engine.otp_max_attempts:
+        _, msg, attempt_meta = engine.verify_mfa_and_adapt_baseline(False, source=body.source)
+        await refresh_otp_state()
+        record_timeline_point(engine.trust_score, engine.drift_magnitude, "OTP Lockout (5/5 Exceeded)")
+        broadcast_snapshot()
+        return JSONResponse(
+            status_code=403,
+            content={
+                "verified": False,
+                "detail": msg,
+                **attempt_meta,
+                "otpAnalytics": engine.get_otp_analytics(),
+            },
+        )
+
     code_clean = body.totpCode.strip()
     status_code, otp_resp = await asyncio.to_thread(
         _call_otp_service_sync, "POST", "/api/otp/verify", {"otp": code_clean}
     )
     is_valid = (status_code == 200 and bool(otp_resp.get("verified")))
 
-    verified, msg = engine.verify_mfa_and_adapt_baseline(is_valid)
+    verified, msg, attempt_meta = engine.verify_mfa_and_adapt_baseline(is_valid, source=body.source)
     await refresh_otp_state()
 
     if not verified:
-        detail_msg = otp_resp.get("error") or msg
+        provider_err = otp_resp.get("error") or ""
+        if attempt_meta.get("shouldCloseWindow"):
+            detail_msg = msg
+        elif attempt_meta.get("lockoutExhausted"):
+            detail_msg = msg
+        elif provider_err:
+            detail_msg = f"{provider_err} ({attempt_meta['failedAttempts']}/{attempt_meta['maxAttempts']} attempts • Trust -10 → {attempt_meta['trustScore']}%)"
+        else:
+            detail_msg = msg
+
+        record_timeline_point(
+            engine.trust_score,
+            engine.drift_magnitude,
+            f"Wrong OTP ({attempt_meta['failedAttempts']}/{attempt_meta['maxAttempts']})",
+        )
         broadcast_snapshot()
-        raise HTTPException(status_code=403, detail=detail_msg)
+        return JSONResponse(
+            status_code=403,
+            content={
+                "verified": False,
+                "detail": detail_msg,
+                **attempt_meta,
+                "otpAnalytics": engine.get_otp_analytics(),
+            },
+        )
 
     record_timeline_point(engine.trust_score, engine.drift_magnitude, "Phone OTP Verified & Retrained")
     broadcast_snapshot()
@@ -269,7 +315,30 @@ async def verify_step_up(body: StepUpRequest):
         "message": msg,
         "phoneNumber": otp_resp.get("phoneNumber"),
         "trustScore": engine.trust_score,
-        "retrainingCount": engine.total_retraining_events
+        "retrainingCount": engine.total_retraining_events,
+        **attempt_meta,
+        "otpAnalytics": engine.get_otp_analytics(),
+    }
+
+
+@app.post("/api/v1/otp/record-attempt")
+async def record_otp_attempt(body: OtpAttemptRecordRequest):
+    """Sync direct OTP attempt analytics and -10 trust penalties when verified directly against OTP service."""
+    verified, msg, attempt_meta = engine.verify_mfa_and_adapt_baseline(body.success, source=body.source)
+    await refresh_otp_state()
+    record_timeline_point(
+        engine.trust_score,
+        engine.drift_magnitude,
+        "Phone OTP Verified & Retrained"
+        if verified
+        else f"Wrong OTP ({attempt_meta['failedAttempts']}/{attempt_meta['maxAttempts']})",
+    )
+    broadcast_snapshot()
+    return {
+        "verified": verified,
+        "message": msg,
+        **attempt_meta,
+        "otpAnalytics": engine.get_otp_analytics(),
     }
 
 
@@ -354,6 +423,7 @@ async def update_otp_provider(body: OtpProviderRequest):
 @app.post("/api/v1/simulate-attack")
 async def simulate_attack():
     """Simulate an adversarial takeover and dispatch a fresh OTP to the user's phone."""
+    was_locked = engine.is_locked
     synthetic_attack_sample = [
         {
             "meanDwellMs": 480.0,
@@ -366,6 +436,9 @@ async def simulate_attack():
     trust_score, eval_status, metrics = engine.evaluate_batch(
         synthetic_attack_sample, client_id=engine.last_client_id, bypass_grace=True
     )
+    engine.is_locked = True
+    if not was_locked and not engine.otp_lockout_exhausted:
+        engine.otp_failed_attempts = 0
     await refresh_otp_state()
     if not cached_otp_state.get("pendingChallenge", {}).get("active"):
         await asyncio.to_thread(_call_otp_service_sync, "POST", "/api/otp/send", {"source": "lock-trigger"})
@@ -376,24 +449,33 @@ async def simulate_attack():
         "message": "Adversarial high-entropy vector injected",
         "trustScore": trust_score,
         "status": eval_status,
-        "action": "TRIGGER_LOCK" if trust_score < engine.trust_threshold else "ALLOW"
+        "isLocked": True,
+        "otpAnalytics": engine.get_otp_analytics(),
+        "action": "TRIGGER_LOCK"
     }
 
 
 @app.post("/api/v1/reset-baseline")
 async def reset_baseline():
-    """Reset trust score and clear quarantined samples for a clean session."""
-    engine.trust_score = 96.0
+    """Reset trust score, attempt counters, and clear quarantined samples for a clean session."""
+    engine.trust_score = 100.0
     engine.drift_magnitude = 0.0
     engine.consecutive_anomalies = 0
+    engine.is_locked = False
+    engine.otp_failed_attempts = 0
+    engine.otp_lockout_exhausted = False
     engine.post_mfa_grace_until = time.time() + 15.0
     engine.last_eval_status = "Baseline reset by administrator"
     engine.quarantine_buffer.clear()
-    engine.log_event("BASELINE_RESET", "Session baseline reset by administrator.", "INFO")
+    engine.log_event("BASELINE_RESET", "Session baseline & OTP attempt lockouts reset by administrator.", "INFO")
     await refresh_otp_state()
     record_timeline_point(engine.trust_score, 0.0, "Baseline Reset")
     broadcast_snapshot()
-    return {"status": "reset", "trustScore": engine.trust_score}
+    return {
+        "status": "reset",
+        "trustScore": engine.trust_score,
+        "otpAnalytics": engine.get_otp_analytics(),
+    }
 
 
 @app.get("/api/v1/dashboard/metrics")

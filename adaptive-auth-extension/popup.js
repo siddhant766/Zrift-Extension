@@ -64,7 +64,18 @@ function renderMiniDots(timeline) {
 
 function renderDashboard() {
   chrome.storage.local.get(
-    ["trustScore", "status", "lastSample", "backendConnected", "localTimeline", "theme"],
+    [
+      "trustScore",
+      "status",
+      "lastSample",
+      "backendConnected",
+      "localTimeline",
+      "theme",
+      "isLocked",
+      "otpFailedAttempts",
+      "otpMaxAttempts",
+      "otpLockoutExhausted"
+    ],
     (data) => {
       if (data.theme && data.theme !== currentTheme) {
         currentTheme = data.theme;
@@ -77,7 +88,7 @@ function renderDashboard() {
       const statusEl = document.getElementById("statusText");
       const badgeEl = document.getElementById("backendBadge");
 
-      const score = data.trustScore !== undefined ? Number(data.trustScore) : 96;
+      const score = data.trustScore !== undefined ? Number(data.trustScore) : 100;
       scoreEl.textContent = `${score.toFixed(1)}%`;
 
       if (score >= 75) {
@@ -88,7 +99,15 @@ function renderDashboard() {
         scoreEl.style.color = "var(--accent-red)";
       }
 
-      statusEl.textContent = data.status || "Awaiting live telemetry";
+      const failed = Number(data.otpFailedAttempts || 0);
+      const maxAtt = Number(data.otpMaxAttempts || 5);
+      if (data.otpLockoutExhausted) {
+        statusEl.textContent = `Locked Out (${failed}/${maxAtt} wrong OTPs — Reset Required)`;
+      } else if (data.isLocked) {
+        statusEl.textContent = `${data.status || "OTP Lock Active"} • Attempts: ${failed}/${maxAtt}`;
+      } else {
+        statusEl.textContent = data.status || "Awaiting live telemetry";
+      }
 
       if (data.backendConnected) {
         badgeEl.textContent = "API Live";

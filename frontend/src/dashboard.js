@@ -48,8 +48,9 @@ const state = {
   sseConnected: false,
   lastSample: null,
   metrics: {
-    trustScore: 96.0,
+    trustScore: 100.0,
     threshold: 65,
+    isLocked: false,
     driftMagnitude: 0.0,
     retrainingEvents: 0,
     quarantinedCount: 0,
@@ -59,6 +60,20 @@ const state = {
     lastStatus: "Awaiting live telemetry",
     latestMetrics: { avgDwellZ: 0, avgFlightZ: 0, avgVelZ: 0, avgJerkZ: 0 },
     cryptoStatus: { lastSignature: null, signatureValid: null, totalSignedBatches: 0, lastBatchAt: null },
+    otpAnalytics: {
+      isLocked: false,
+      totalAttempts: 0,
+      successfulVerifications: 0,
+      failedAttempts: 0,
+      currentStreakFailures: 0,
+      maxAttempts: 5,
+      remainingAttempts: 5,
+      windowCloseThreshold: 3,
+      windowClosesTriggered: 0,
+      lockoutExhausted: false,
+      trustPenaltyPerFailure: 10,
+      recentAttempts: []
+    },
     baseline: {
       meanDwellMs: { mean: 115.0, std: 22.0 },
       meanFlightMs: { mean: 160.0, std: 35.0 },
@@ -203,12 +218,20 @@ function loadFromChromeStorage() {
       "modelMetrics",
       "localTimeline",
       "localLogs",
-      "cryptoStatus"
+      "cryptoStatus",
+      "isLocked",
+      "otpFailedAttempts",
+      "otpLockoutExhausted",
+      "otpAnalytics"
     ],
     (local) => {
       if (local.lastSample) state.lastSample = local.lastSample;
+      if (local.otpAnalytics && !state.backendConnected) {
+        state.metrics.otpAnalytics = { ...state.metrics.otpAnalytics, ...local.otpAnalytics };
+      }
       if (!state.backendConnected) {
         if (local.trustScore !== undefined) state.metrics.trustScore = Number(local.trustScore);
+        if (local.isLocked !== undefined) state.metrics.isLocked = Boolean(local.isLocked);
         if (local.status) state.metrics.lastStatus = local.status;
         if (local.driftMagnitude !== undefined) state.metrics.driftMagnitude = Number(local.driftMagnitude);
         if (local.quarantinedCount !== undefined) state.metrics.quarantinedCount = Number(local.quarantinedCount);
@@ -458,7 +481,7 @@ function renderConnectionBadge() {
 
 function renderAll() {
   const m = state.metrics;
-  const trust = Number(m.trustScore ?? 96);
+  const trust = Math.max(0, Math.min(100, Number(m.trustScore ?? 100)));
   const drift = Number(m.driftMagnitude ?? 0);
   const quarantined = Number(m.quarantinedCount ?? 0);
   const verifiedCount = Number(m.verifiedSamplesCount ?? 0);
@@ -531,6 +554,7 @@ function renderAll() {
   if (verifiedEl) verifiedEl.textContent = String(verifiedCount);
 
   renderTickBar("trustTickBar", trust / 100, (i, total) => {
+    if (trust < 65) return "#dc2626";
     const pct = i / total;
     if (pct > 0.7) return "#f59e0b";
     if (pct > 0.35) return "#2563eb";
@@ -719,6 +743,86 @@ function renderOtpSection() {
   }
 }
 
+function renderOtpAnalyticsSection() {
+  const oa = state.metrics.otpAnalytics || {};
+  const failed = Number(oa.currentStreakFailures || 0);
+  const maxAtt = Number(oa.maxAttempts || 5);
+  const winClose = Number(oa.windowCloseThreshold || 3);
+  const remaining = Math.max(0, maxAtt - failed);
+  const totalOk = Number(oa.successfulVerifications || 0);
+  const totalFail = Number(oa.failedAttempts || 0);
+  const winCloses = Number(oa.windowClosesTriggered || 0);
+  const locked = Boolean(oa.isLocked || state.metrics.isLocked || state.metrics.trustScore < 65);
+  const exhausted = Boolean(oa.lockoutExhausted || failed >= maxAtt);
+
+  setText("oaRemainingVal", `${remaining} / ${maxAtt}`);
+  setText("oaSuccessFailVal", `${totalOk} ✓ / ${totalFail} ✕`);
+  setText("oaWindowCloseVal", String(winCloses));
+  setText("oaTrustPenaltyVal", `-${Number(oa.trustPenaltyPerFailure || 10)}% / fail`);
+
+  const lockPill = document.getElementById("otpAnalyticsLockPill");
+  if (lockPill) {
+    if (exhausted) {
+      lockPill.className = "status-pill pill-critical";
+      lockPill.textContent = `Lockout Exhausted (${failed}/${maxAtt})`;
+    } else if (locked) {
+      lockPill.className = "status-pill pill-warning";
+      lockPill.textContent = `Locked • ${failed}/${maxAtt} Failed`;
+    } else {
+      lockPill.className = "status-pill pill-success";
+      lockPill.textContent = "Session Unlocked";
+    }
+  }
+
+  const track = document.getElementById("oaAttemptTrack");
+  if (track) {
+    let html = "";
+    for (let i = 1; i <= maxAtt; i++) {
+      const used = i <= failed;
+      const isCloseStep = i === winClose;
+      const isMaxStep = i === maxAtt;
+      const bg = used
+        ? "rgba(220, 38, 38, 0.16)"
+        : isCloseStep
+        ? "rgba(245, 158, 11, 0.12)"
+        : "var(--surface-muted)";
+      const border = used ? "#dc2626" : isCloseStep ? "#f59e0b" : "var(--border-color)";
+      const color = used ? "#dc2626" : isCloseStep ? "#d97706" : "var(--text-secondary)";
+      const label = isCloseStep ? "Win Close" : isMaxStep ? "Lockout" : `Try ${i}`;
+      html += `
+        <div style="padding:7px 6px; border-radius:8px; text-align:center; background:${bg}; border:1px solid ${border}; color:${color}; font-size:11px; font-weight:700;">
+          #${i} • ${label}${used ? " ✕" : ""}
+        </div>`;
+    }
+    track.innerHTML = html;
+  }
+
+  const listEl = document.getElementById("oaAttemptList");
+  const attempts = Array.isArray(oa.recentAttempts) ? oa.recentAttempts : [];
+  if (listEl) {
+    if (attempts.length === 0) {
+      listEl.innerHTML = `<div style="text-align:center; padding:18px; color:var(--text-muted); font-size:12.5px;">No OTP verification attempts recorded yet. Wrong OTPs deduct 10% Trust Score live.</div>`;
+    } else {
+      listEl.innerHTML = attempts
+        .map((a) => {
+          const st = String(a.status || "INFO");
+          const cls = st === "VERIFIED" ? "pill-success" : "pill-critical";
+          const deltaStr = Number(a.trustDelta) < 0 ? `${a.trustDelta}% Trust` : "Trust → 100%";
+          return `
+            <div class="log-row">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="status-pill ${cls}">${st}</span>
+                <span>Attempt <strong>${a.attemptNumber ?? 0}/${a.maxAttempts ?? 5}</strong> via ${a.source || "extension"} • <strong>${deltaStr}</strong> (Score: ${a.trustScore}%)</span>
+              </div>
+              <div style="color:var(--text-muted); font-size:11.5px;">${a.timestamp || ""}</div>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+}
+
+  renderOtpAnalyticsSection();
   renderOtpSection();
   renderDotMatrixChart();
   renderDonutChart();
@@ -851,15 +955,26 @@ async function submitStepUpMfa(code) {
     const res = await fetch(`${BACKEND_URL}/api/v1/verify-step-up`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId: state.metrics.clientId || "ext-node-01", totpCode: code })
+      body: JSON.stringify({
+        clientId: state.metrics.clientId || "ext-node-01",
+        totpCode: code,
+        source: "admin-modal"
+      })
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (typeof data.trustScore === "number") {
+      state.metrics.trustScore = data.trustScore;
+    }
+    if (data.otpAnalytics) {
+      state.metrics.otpAnalytics = data.otpAnalytics;
+    }
     if (res.ok && data.verified) {
       verified = true;
       message = data.message || "Phone OTP confirmed. Baseline retrained.";
     } else {
       message = data.detail || "Invalid or expired phone OTP.";
     }
+    renderAll();
   } catch (_) {
     try {
       const otpRes = await fetch(`${OTP_SERVICE_URL}/api/otp/verify`, {
@@ -878,7 +993,7 @@ async function submitStepUpMfa(code) {
   }
 
   if (hasChromeRuntime && verified) {
-    chrome.runtime.sendMessage({ type: "VERIFY_STEP_UP", code });
+    chrome.runtime.sendMessage({ type: "RESET_BASELINE" });
   }
 
   if (feedback) {
@@ -965,11 +1080,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const cfgBackendInput = document.getElementById("cfgBackendUrlInput");
   const cfgOtpInput = document.getElementById("cfgOtpUrlInput");
+  const cfgKeyInput = document.getElementById("cfgOtpAdminKeyInput");
   if (cfgBackendInput) cfgBackendInput.value = BACKEND_URL;
   if (cfgOtpInput) cfgOtpInput.value = OTP_SERVICE_URL;
 
   if (hasChromeStorage) {
-    chrome.storage.local.get(["backendUrl", "otpServiceUrl"], (res) => {
+    chrome.storage.local.get(["backendUrl", "otpServiceUrl", "otpAdminKey"], (res) => {
       if (res.backendUrl) {
         BACKEND_URL = res.backendUrl.replace(/\/+$/, "");
         if (cfgBackendInput) cfgBackendInput.value = BACKEND_URL;
@@ -980,12 +1096,16 @@ document.addEventListener("DOMContentLoaded", () => {
         if (cfgOtpInput) cfgOtpInput.value = OTP_SERVICE_URL;
         if (smsLink) smsLink.href = OTP_SERVICE_URL;
       }
+      if (res.otpAdminKey && cfgKeyInput) {
+        cfgKeyInput.value = res.otpAdminKey;
+      }
     });
   }
 
   document.getElementById("saveEndpointsBtn")?.addEventListener("click", () => {
     const nextBackend = (cfgBackendInput?.value.trim() || DEFAULT_BACKEND_URL).replace(/\/+$/, "");
     const nextOtp = (cfgOtpInput?.value.trim() || OTP_SERVICE_URL).replace(/\/+$/, "");
+    const nextKey = cfgKeyInput?.value.trim() || "";
     BACKEND_URL = nextBackend;
     OTP_SERVICE_URL = nextOtp;
     try {
@@ -998,7 +1118,8 @@ document.addEventListener("DOMContentLoaded", () => {
       chrome.runtime.sendMessage({
         type: "UPDATE_ENDPOINTS",
         backendUrl: nextBackend,
-        otpServiceUrl: nextOtp
+        otpServiceUrl: nextOtp,
+        otpAdminKey: nextKey
       });
     }
     const fb = document.getElementById("endpointsFeedback");

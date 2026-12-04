@@ -1451,7 +1451,7 @@
               <div class="kpi-icon">🛡</div>
               <span>Session Trust Score</span>
             </div>
-            <div id="kpiTrust" class="kpi-value">96.0%</div>
+            <div id="kpiTrust" class="kpi-value">100.0%</div>
             <div class="kpi-sub">Threshold: <span id="kpiThreshold">65</span>%</div>
             <div id="kpiTrustTrend" class="kpi-trend trend-good">↗ Verified baseline alignment</div>
           </div>
@@ -1526,7 +1526,7 @@
               <div class="donut-svg-wrap">
                 <svg id="donutSvg" width="176" height="176" viewBox="0 0 176 176"></svg>
                 <div class="donut-center">
-                  <div id="donutCenterVal" class="donut-center-val">96.0%</div>
+                  <div id="donutCenterVal" class="donut-center-val">100.0%</div>
                   <div id="donutCenterSub" class="donut-center-sub">Trust Index</div>
                 </div>
               </div>
@@ -1543,7 +1543,7 @@
               <div class="card meter-card">
                 <div class="meter-info">
                   <div class="meter-label"><span>🛡</span> Trust Budget</div>
-                  <div class="meter-value"><span id="meterTrustVal" style="color: var(--text-primary); font-size: 14px; font-weight: 700;">96.0%</span> <span>/ 100%</span></div>
+                  <div class="meter-value"><span id="meterTrustVal" style="color: var(--text-primary); font-size: 14px; font-weight: 700;">100.0%</span> <span>/ 100%</span></div>
                 </div>
                 <div id="trustTickBar" class="tick-bar"></div>
               </div>
@@ -1619,6 +1619,40 @@
               <button id="assistantSendBtn" class="send-btn" aria-label="Send">➤</button>
             </div>
           </div>
+        </div>
+
+        <!-- Live OTP Attempt & Trust Penalty Analytics Card -->
+        <div class="card" id="otpAnalyticsCard">
+          <div class="card-header">
+            <div class="card-title">Live OTP Verification &amp; Brute-Force Analytics</div>
+            <span id="otpAnalyticsLockPill" class="status-pill pill-success">Session Unlocked</span>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap:12px; margin-bottom:14px;">
+            <div style="padding:10px 12px; border-radius:10px; background:var(--surface-muted); border:1px solid var(--border-color);">
+              <div style="font-size:11px; font-weight:600; color:var(--text-muted);">OTP Attempts Remaining</div>
+              <div id="oaRemainingVal" style="font-size:18px; font-weight:800; color:var(--text-primary); margin-top:3px;">5 / 5</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:10px; background:var(--surface-muted); border:1px solid var(--border-color);">
+              <div style="font-size:11px; font-weight:600; color:var(--text-muted);">OTP Verified / Failed</div>
+              <div id="oaSuccessFailVal" style="font-size:18px; font-weight:800; color:var(--text-primary); margin-top:3px;">0 ✓ / 0 ✕</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:10px; background:var(--surface-muted); border:1px solid var(--border-color);">
+              <div style="font-size:11px; font-weight:600; color:var(--text-muted);">Window Auto-Closes (3 Fails)</div>
+              <div id="oaWindowCloseVal" style="font-size:18px; font-weight:800; color:var(--accent-red); margin-top:3px;">0</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:10px; background:var(--surface-muted); border:1px solid var(--border-color);">
+              <div style="font-size:11px; font-weight:600; color:var(--text-muted);">Wrong OTP Trust Impact</div>
+              <div id="oaTrustPenaltyVal" style="font-size:18px; font-weight:800; color:var(--accent-amber); margin-top:3px;">-10% / fail</div>
+            </div>
+          </div>
+          <div style="margin-bottom:12px;">
+            <div style="display:flex; justify-content:space-between; font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:6px;">
+              <span>Failure Enforcement Escalation (Max 5 Attempts)</span>
+              <span id="oaTrackHint">Attempt 3 closes Chrome window • Attempt 5 locks session</span>
+            </div>
+            <div id="oaAttemptTrack" style="display:grid; grid-template-columns: repeat(5, 1fr); gap:8px;"></div>
+          </div>
+          <div id="oaAttemptList" class="log-list" style="max-height:170px;"></div>
         </div>
 
         <!-- Live Phone OTP & Adjustable Schedule Card -->
@@ -1785,6 +1819,10 @@
               <input id="cfgOtpUrlInput" type="url" placeholder="https://zrift-extension.onrender.com" style="width:100%; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:12.5px;" />
             </div>
             <div>
+              <label for="cfgOtpAdminKeyInput" style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:5px;">OTP Admin API Key (if enabled on Render)</label>
+              <input id="cfgOtpAdminKeyInput" type="password" placeholder="Optional ADMIN_API_KEY" style="width:100%; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:12.5px;" />
+            </div>
+            <div>
               <button id="saveEndpointsBtn" class="primary-pill-btn">Save Endpoints</button>
             </div>
           </div>
@@ -1822,7 +1860,7 @@
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span id="demoTrustBadge" class="status-pill pill-success">Trust: 96.0%</span>
+            <span id="demoTrustBadge" class="status-pill pill-success">Trust: 100.0%</span>
             <span class="status-pill pill-info">Zero-Trust Continuous Biometrics Active</span>
           </div>
         </div>
