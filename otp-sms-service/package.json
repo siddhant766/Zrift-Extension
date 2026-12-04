@@ -1,0 +1,15 @@
+{
+  "name": "otp-sms-service",
+  "version": "1.0.0",
+  "description": "Standalone Node.js OTP generator (otplib) with dynamic editable mobile number and pluggable SMS gateway",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "otplib": "^12.0.1"
+  }
+}

@@ -2,9 +2,34 @@
 // Zrift Zero-Trust Dashboard Controller (Real-Time SSE + Extension Live Sync)
 // ==============================================================================
 
-const BACKEND_URL = window.location.protocol.startsWith("http")
-  ? window.location.origin
-  : "http://127.0.0.1:8000";
+function resolveRuntimeUrl(paramName, storageKey, configKey, defaultUrl) {
+  try {
+    const paramVal = new URLSearchParams(window.location.search).get(paramName);
+    if (paramVal && /^https?:\/\//i.test(paramVal)) {
+      const cleaned = paramVal.replace(/\/+$/, "");
+      localStorage.setItem(storageKey, cleaned);
+      return cleaned;
+    }
+    const saved = localStorage.getItem(storageKey);
+    if (saved && /^https?:\/\//i.test(saved)) {
+      return saved.replace(/\/+$/, "");
+    }
+  } catch (_) {}
+  const cfgVal = window.ZRIFT_CONFIG && window.ZRIFT_CONFIG[configKey];
+  if (cfgVal && /^https?:\/\//i.test(cfgVal)) {
+    return cfgVal.replace(/\/+$/, "");
+  }
+  return defaultUrl;
+}
+
+const DEFAULT_BACKEND_URL =
+  window.location.protocol.startsWith("http") &&
+  ["127.0.0.1", "localhost"].includes(window.location.hostname)
+    ? window.location.origin
+    : "http://127.0.0.1:8000";
+
+const BACKEND_URL = resolveRuntimeUrl("backend", "zrift_backend_url", "BACKEND_URL", DEFAULT_BACKEND_URL);
+const OTP_SERVICE_URL = resolveRuntimeUrl("otp", "zrift_otp_url", "OTP_SERVICE_URL", "http://127.0.0.1:4000");
 const hasChromeStorage = typeof chrome !== "undefined" && chrome.storage && chrome.storage.local;
 const hasChromeRuntime = typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
 
@@ -96,6 +121,7 @@ function switchView(viewName) {
     biometrics: "Biometrics",
     threats: "Drift & Threats",
     crypto: "Crypto / HMAC",
+    otp: "Phone OTP",
     logs: "Audit Logs",
     demo: "Interactive Demo"
   };
@@ -597,6 +623,103 @@ function renderAll() {
     }
   }
 
+function formatCountdown(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds || 0)));
+  const m = String(Math.floor(s / 60)).padStart(2, "0");
+  const rem = String(s % 60).padStart(2, "0");
+  return `${m}:${rem}`;
+}
+
+function renderOtpSection() {
+  const otp = state.metrics.otpService || {};
+  const intervalMin = Number(otp.intervalMinutes || 30);
+  setText("sidebarOtpIntervalBadge", `${intervalMin}m`);
+  setText("ovOtpPhone", otp.phoneNumber || "Not configured");
+  setText("ovOtpProvider", (otp.provider?.mode || "simulator").toUpperCase());
+
+  let secondsLeft = Number(otp.secondsUntilNextOtp || 0);
+  if (otp.nextTriggerAt) {
+    secondsLeft = Math.max(0, Math.round((Number(otp.nextTriggerAt) - Date.now()) / 1000));
+  }
+  setText("ovOtpCountdown", otp.connected ? formatCountdown(secondsLeft) : "Offline");
+
+  const ovSelect = document.getElementById("ovOtpIntervalSelect");
+  if (ovSelect && document.activeElement !== ovSelect) {
+    ovSelect.value = String(intervalMin);
+  }
+  const adminSelect = document.getElementById("adminIntervalSelect");
+  if (adminSelect && document.activeElement !== adminSelect) {
+    adminSelect.value = String(intervalMin);
+  }
+  const adminPhone = document.getElementById("adminPhoneInput");
+  if (adminPhone && document.activeElement !== adminPhone && otp.phoneNumber) {
+    adminPhone.value = otp.phoneNumber;
+  }
+
+  const badge = document.getElementById("ovOtpStatusBadge");
+  const viewPill = document.getElementById("otpViewStatusPill");
+  const updatePill = (el) => {
+    if (!el) return;
+    if (!otp.connected) {
+      el.className = "status-pill pill-critical";
+      el.textContent = "OTP Service Offline (:4000)";
+    } else if (otp.pendingChallenge?.active) {
+      el.className = "status-pill pill-warning";
+      el.textContent = otp.pendingChallenge.simulatedOtp
+        ? `Awaiting OTP (Sim: ${otp.pendingChallenge.simulatedOtp})`
+        : "Awaiting Phone OTP";
+    } else if (!otp.phoneNumber) {
+      el.className = "status-pill pill-warning";
+      el.textContent = "Set Mobile Number";
+    } else {
+      el.className = "status-pill pill-success";
+      el.textContent = `Scheduled (${intervalMin}m)`;
+    }
+  };
+  updatePill(badge);
+  updatePill(viewPill);
+
+  const mfaDesc = document.getElementById("mfaModalDesc");
+  if (mfaDesc) {
+    const target = otp.phoneNumber ? `<strong>${otp.phoneNumber}</strong>` : "your registered mobile phone";
+    const simTip = otp.pendingChallenge?.simulatedOtp
+      ? ` <span style="color:var(--accent-blue); font-weight:600;">(Simulator OTP: ${otp.pendingChallenge.simulatedOtp})</span>`
+      : "";
+    mfaDesc.innerHTML = `Enter the 6-digit <strong>otplib</strong> OTP sent to ${target} to confirm identity and retrain the baseline.${simTip}`;
+  }
+
+  const histList = document.getElementById("otpHistoryList");
+  const histPill = document.getElementById("otpHistoryCountPill");
+  const items = Array.isArray(otp.history) ? otp.history : [];
+  if (histPill) histPill.textContent = `${items.length} dispatches`;
+  if (histList) {
+    if (items.length === 0) {
+      histList.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:13px;">No mobile OTP dispatches yet. Save a phone number and click Send OTP.</div>`;
+    } else {
+      histList.innerHTML = items
+        .map((it) => {
+          const st = String(it.status || "INFO");
+          const cls = st.includes("FAILED")
+            ? "pill-critical"
+            : st === "VERIFIED"
+            ? "pill-success"
+            : "pill-info";
+          const codeTag = it.simulatedOtp ? ` • OTP: <strong>${it.simulatedOtp}</strong>` : "";
+          return `
+            <div class="log-row">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span class="status-pill ${cls}">${st}</span>
+                <span><strong>${it.phoneNumber || "—"}</strong> via ${(it.provider || "simulator").toUpperCase()} (${it.source || "manual"})${codeTag}</span>
+              </div>
+              <div style="color:var(--text-muted); font-size:11.5px;">${it.timestamp || ""}</div>
+            </div>`;
+        })
+        .join("");
+    }
+  }
+}
+
+  renderOtpSection();
   renderDotMatrixChart();
   renderDonutChart();
 }
@@ -630,6 +753,96 @@ async function resetBaselineSession() {
   setTimeout(fetchDashboardData, 150);
 }
 
+async function triggerPhoneOtpNow(feedbackId = null) {
+  const setFb = (text, ok) => {
+    const el = feedbackId ? document.getElementById(feedbackId) : null;
+    if (el) {
+      el.style.color = ok ? "var(--accent-green)" : "var(--accent-red)";
+      el.textContent = text;
+    }
+  };
+
+  try {
+    let res = await fetch(`${BACKEND_URL}/api/v1/otp/trigger`, { method: "POST" });
+    if (!res.ok && res.status === 404) {
+      res = await fetch(`${OTP_SERVICE_URL}/api/otp/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "admin" })
+      });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const simNote = data.simulatedOtp ? ` (Simulator OTP: ${data.simulatedOtp})` : "";
+      const msg = `OTP sent to ${data.phoneNumber} via ${data.provider}${simNote}`;
+      setFb(msg, true);
+      appendAssistantMessage("bot", msg);
+      fetchDashboardData();
+      return data;
+    }
+    setFb(data.detail || data.error || "Failed to send OTP", false);
+  } catch (_) {
+    setFb("OTP SMS service unreachable (:4000)", false);
+  }
+  return null;
+}
+
+async function updateOtpInterval(minutes) {
+  const fb = document.getElementById("adminOtpFeedback");
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/v1/otp/interval`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intervalMinutes: Number(minutes) })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (fb) {
+        fb.style.color = "var(--accent-green)";
+        fb.textContent = `Auto-OTP interval updated to every ${minutes} minutes.`;
+      }
+      appendAssistantMessage("bot", `Automated phone OTP schedule updated to every ${minutes} minutes.`);
+      fetchDashboardData();
+    } else if (fb) {
+      fb.style.color = "var(--accent-red)";
+      fb.textContent = data.detail || data.error || "Invalid interval";
+    }
+  } catch (_) {
+    if (fb) {
+      fb.style.color = "var(--accent-red)";
+      fb.textContent = "Could not reach backend to update interval.";
+    }
+  }
+}
+
+async function updateOtpPhone(phoneNumber) {
+  const fb = document.getElementById("adminOtpFeedback");
+  try {
+    const res = await fetch(`${BACKEND_URL}/api/v1/otp/phone`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phoneNumber })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (fb) {
+        fb.style.color = "var(--accent-green)";
+        fb.textContent = `Saved dynamic mobile number: ${data.phoneNumber}`;
+      }
+      appendAssistantMessage("bot", `Mobile OTP destination updated to ${data.phoneNumber}.`);
+      fetchDashboardData();
+    } else if (fb) {
+      fb.style.color = "var(--accent-red)";
+      fb.textContent = data.detail || data.error || "Invalid phone number";
+    }
+  } catch (_) {
+    if (fb) {
+      fb.style.color = "var(--accent-red)";
+      fb.textContent = "Could not reach backend to update phone.";
+    }
+  }
+}
+
 async function submitStepUpMfa(code) {
   const feedback = document.getElementById("mfaModalFeedback");
   let verified = false;
@@ -644,15 +857,25 @@ async function submitStepUpMfa(code) {
     const data = await res.json();
     if (res.ok && data.verified) {
       verified = true;
-      message = data.message || "Identity confirmed. Baseline retrained.";
+      message = data.message || "Phone OTP confirmed. Baseline retrained.";
     } else {
-      message = data.detail || "Invalid TOTP code. Try 123456.";
+      message = data.detail || "Invalid or expired phone OTP.";
     }
   } catch (_) {
-    if (code === "123456") {
-      verified = true;
-      message = "Verified via extension fallback. Session unlocked.";
-    }
+    try {
+      const otpRes = await fetch(`${OTP_SERVICE_URL}/api/otp/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ otp: code })
+      });
+      const otpData = await otpRes.json().catch(() => ({}));
+      if (otpRes.ok && otpData.verified) {
+        verified = true;
+        message = "Phone OTP verified via otplib service.";
+      } else {
+        message = otpData.error || message;
+      }
+    } catch (__) {}
   }
 
   if (hasChromeRuntime && verified) {
@@ -666,7 +889,7 @@ async function submitStepUpMfa(code) {
   }
 
   if (verified) {
-    appendAssistantMessage("bot", `Step-Up MFA passed (${code}). Quarantined samples merged into adaptive EMA baseline.`);
+    appendAssistantMessage("bot", `Phone OTP verified. Quarantined samples merged into adaptive EMA baseline.`);
     setTimeout(() => {
       closeMfaModal();
       fetchDashboardData();
@@ -677,9 +900,11 @@ async function submitStepUpMfa(code) {
 function openMfaModal() {
   const modal = document.getElementById("mfaModal");
   const feedback = document.getElementById("mfaModalFeedback");
+  const input = document.getElementById("mfaCodeInput");
   if (feedback) feedback.style.display = "none";
+  if (input) input.value = "";
   modal?.classList.add("open");
-  document.getElementById("mfaCodeInput")?.focus();
+  input?.focus();
 }
 
 function closeMfaModal() {
@@ -734,6 +959,11 @@ function handleAssistantPrompt(promptText) {
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
 
+  const docsLink = document.getElementById("fastApiDocsLink");
+  if (docsLink) docsLink.href = `${BACKEND_URL}/docs`;
+  const smsLink = document.getElementById("smsGatewayLink");
+  if (smsLink) smsLink.href = OTP_SERVICE_URL;
+
   document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
@@ -761,6 +991,45 @@ document.addEventListener("DOMContentLoaded", () => {
     const code = document.getElementById("mfaCodeInput")?.value.trim() || "";
     submitStepUpMfa(code);
   });
+  document.getElementById("modalSendOtpBtn")?.addEventListener("click", async () => {
+    const res = await triggerPhoneOtpNow();
+    const fb = document.getElementById("mfaModalFeedback");
+    if (fb && res) {
+      fb.style.display = "block";
+      fb.style.color = "var(--accent-green)";
+      fb.textContent = res.simulatedOtp
+        ? `Sent to ${res.phoneNumber} (Simulator OTP: ${res.simulatedOtp})`
+        : `Fresh OTP sent to ${res.phoneNumber}`;
+    }
+  });
+
+  document.getElementById("ovApplyIntervalBtn")?.addEventListener("click", () => {
+    const mins = document.getElementById("ovOtpIntervalSelect")?.value;
+    if (mins) updateOtpInterval(mins);
+  });
+  document.getElementById("adminSaveIntervalBtn")?.addEventListener("click", () => {
+    const mins = document.getElementById("adminIntervalSelect")?.value;
+    if (mins) updateOtpInterval(mins);
+  });
+  document.getElementById("adminSavePhoneBtn")?.addEventListener("click", () => {
+    const phone = document.getElementById("adminPhoneInput")?.value.trim() || "";
+    updateOtpPhone(phone);
+  });
+  document.getElementById("ovTriggerOtpBtn")?.addEventListener("click", () => {
+    triggerPhoneOtpNow();
+  });
+  document.getElementById("adminTriggerOtpBtn")?.addEventListener("click", () => {
+    triggerPhoneOtpNow("adminOtpFeedback");
+  });
+
+  // Live 1-second countdown ticker for automated phone OTP schedule
+  setInterval(() => {
+    const otp = state.metrics.otpService;
+    if (otp && otp.connected && otp.nextTriggerAt) {
+      const rem = Math.max(0, Math.round((Number(otp.nextTriggerAt) - Date.now()) / 1000));
+      setText("ovOtpCountdown", formatCountdown(rem));
+    }
+  }, 1000);
 
   document.querySelectorAll("#dotRangePills .range-pill").forEach((pill) => {
     pill.addEventListener("click", () => {

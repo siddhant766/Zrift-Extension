@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Standalone Node OTP &amp; Mobile SMS Service</title>
+  <style>
+    :root,
+    [data-theme="light"] {
+      --bg: #f6f8fb;
+      --card: #ffffff;
+      --elevated: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-text: #ffffff;
+      --good: #16a34a;
+      --bad: #dc2626;
+      --input-bg: #f1f5f9;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1018;
+      --card: #131a26;
+      --elevated: #182131;
+      --border: #232f44;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-text: #ffffff;
+      --good: #4ade80;
+      --bad: #f87171;
+      --input-bg: #182131;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .title {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: rgba(37, 99, 235, 0.12);
+      color: var(--accent);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    h2 {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: block;
+      margin-bottom: 5px;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--input-bg);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 10px 15px;
+      border-radius: 10px;
+      border: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .btn-secondary {
+      background: var(--elevated);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .msg {
+      font-size: 12.5px;
+      font-weight: 600;
+      min-height: 18px;
+    }
+
+    .msg.ok { color: var(--good); }
+    .msg.err { color: var(--bad); }
+
+    .inbox-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 250px;
+      overflow-y: auto;
+    }
+
+    .inbox-item {
+      background: var(--elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+
+    .hidden { display: none; }
+
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <div class="title">otplib Mobile OTP Service</div>
+        <div class="sub">Standalone persistent server • Editable dynamic phone number • 60s TOTP window</div>
+      </div>
+      <div class="controls">
+        <span id="ttlPill" class="pill">Window: 60s</span>
+        <button id="themeBtn" class="btn-secondary">🌙 Dark</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <!-- Dynamic Phone Number & Interval Card -->
+      <div class="card">
+        <h2>1. Dynamic Mobile Number &amp; Auto-OTP Schedule</h2>
+        <div>
+          <label for="phoneInput">Mobile Number (E.164 format)</label>
+          <input id="phoneInput" type="tel" placeholder="+919876543210" />
+        </div>
+        <div>
+          <label for="intervalSelect">Auto-Generate OTP Interval (10 mins – 1 hr)</label>
+          <div class="row">
+            <select id="intervalSelect" style="flex:1;">
+              <option value="10">Every 10 minutes</option>
+              <option value="15">Every 15 minutes</option>
+              <option value="20">Every 20 minutes</option>
+              <option value="25">Every 25 minutes</option>
+              <option value="30" selected>Every 30 minutes (Default)</option>
+              <option value="35">Every 35 minutes</option>
+              <option value="40">Every 40 minutes</option>
+              <option value="45">Every 45 minutes</option>
+              <option value="50">Every 50 minutes</option>
+              <option value="55">Every 55 minutes</option>
+              <option value="60">Every 60 minutes (1 hour)</option>
+            </select>
+            <button id="saveIntervalBtn" class="btn-secondary">Save Interval</button>
+          </div>
+        </div>
+        <div class="row">
+          <button id="savePhoneBtn" class="btn-secondary">Save / Update Number</button>
+          <button id="rotatePhoneBtn" class="btn-secondary">Update &amp; Rotate Secret</button>
+        </div>
+        <div id="phoneMsg" class="msg"></div>
+      </div>
+
+      <!-- Send & Verify OTP Card -->
+      <div class="card">
+        <h2>2. Generate, Send &amp; Verify OTP (otplib)</h2>
+        <div class="row">
+          <button id="sendOtpBtn" class="btn-primary">Generate &amp; Send OTP to Mobile</button>
+        </div>
+        <div id="sendMsg" class="msg"></div>
+        <div>
+          <label for="otpInput">Enter 6-Digit OTP Received</label>
+          <div class="row">
+            <input id="otpInput" type="text" maxlength="6" placeholder="123456" style="flex:1; letter-spacing:4px; font-family:monospace;" />
+            <button id="verifyOtpBtn" class="btn-primary">Verify OTP</button>
+          </div>
+        </div>
+        <div id="verifyMsg" class="msg"></div>
+      </div>
+    </div>
+
+    <!-- SMS Gateway Configuration -->
+    <div class="card">
+      <h2>3. SMS Delivery Provider</h2>
+      <div class="grid">
+        <div>
+          <label for="providerMode">Gateway Mode</label>
+          <select id="providerMode">
+            <option value="simulator">Local Simulator (Zero-Config Testing)</option>
+            <option value="twilio">Twilio Real Mobile SMS API</option>
+            <option value="webhook">Custom SMS Webhook (Fast2SMS / Android Gateway)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:flex-end;">
+          <button id="saveProviderBtn" class="btn-secondary">Save Provider Settings</button>
+        </div>
+      </div>
+
+      <div id="twilioFields" class="grid hidden">
+        <div>
+          <label for="twilioSid">Twilio Account SID</label>
+          <input id="twilioSid" type="text" placeholder="ACxxxxxxxxxxxxxxxx" />
+        </div>
+        <div>
+          <label for="twilioToken">Twilio Auth Token</label>
+          <input id="twilioToken" type="password" placeholder="Enter Twilio Auth Token" />
+        </div>
+        <div>
+          <label for="twilioFrom">Twilio From Number</label>
+          <input id="twilioFrom" type="text" placeholder="+15017122661" />
+        </div>
+      </div>
+
+      <div id="webhookFields" class="grid hidden">
+        <div>
+          <label for="webhookUrl">SMS Webhook URL</label>
+          <input id="webhookUrl" type="url" placeholder="https://api.example.com/send-sms" />
+        </div>
+        <div>
+          <label for="webhookKey">Bearer API Key (Optional)</label>
+          <input id="webhookKey" type="password" placeholder="API Key" />
+        </div>
+      </div>
+      <div id="providerMsg" class="msg"></div>
+    </div>
+
+    <!-- Delivery Log / Virtual Mobile Inbox -->
+    <div class="card">
+      <h2>4. SMS Dispatch Log &amp; Local Test Inbox</h2>
+      <div id="inboxList" class="inbox-list">
+        <div style="color:var(--muted); font-size:13px;">No OTP messages sent yet.</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

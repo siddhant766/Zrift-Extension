@@ -1,0 +1,165 @@
+/* ==========================================================================
+   Zrift Zero-Trust Dashboard — MindBridge-Inspired Light & Dark Theme System
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --shell-bg: #0c0f14;
+  --sidebar-bg: #0c0f14;
+  --sidebar-surface: #151921;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: rgba(255, 255, 255, 0.10);
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: #f1f5f9;
+  --sidebar-muted: #8b95a5;
+
+  --workspace-bg: #f6f8fb;
+  --card-bg: #ffffff;
+  --card-elevated: #f8fafc;
+  --card-border: #e6ebf2;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.03);
+  --card-shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.07);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #8391a7;
+
+  --input-bg: #f1f5f9;
+  --input-border: #e2e8f0;
+  --pill-bg: #f1f5f9;
+  --pill-active-bg: #ffffff;
+  --pill-active-text: #0f172a;
+
+  --btn-primary-bg: #0f172a;
+  --btn-primary-text: #ffffff;
+  --btn-secondary-bg: #f1f5f9;
+  --btn-secondary-text: #0f172a;
+
+  --dot-empty: #e8edf4;
+  --dot-soft: #93c5fd;
+  --dot-mid: #2563eb;
+  --dot-deep: #0f295c;
+
+  --accent-blue: #2563eb;
+  --accent-sky: #38bdf8;
+  --accent-green: #16a34a;
+  --accent-amber: #d97706;
+  --accent-red: #dc2626;
+  --accent-indigo: #4f46e5;
+
+  --badge-green-bg: rgba(22, 163, 74, 0.10);
+  --badge-green-text: #15803d;
+  --badge-amber-bg: rgba(217, 119, 6, 0.12);
+  --badge-amber-text: #b45309;
+  --badge-red-bg: rgba(220, 38, 38, 0.10);
+  --badge-red-text: #b91c1c;
+  --badge-blue-bg: rgba(37, 99, 235, 0.10);
+  --badge-blue-text: #1d4ed8;
+
+  --tooltip-bg: #111827;
+  --tooltip-text: #f8fafc;
+
+  --bubble-amber: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 44%, rgba(251, 146, 60, 0.28) 78%, rgba(249, 115, 22, 0.12) 100%);
+  --bubble-blue: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 44%, rgba(56, 189, 248, 0.28) 78%, rgba(37, 99, 235, 0.12) 100%);
+  --bubble-indigo: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 44%, rgba(129, 140, 248, 0.28) 78%, rgba(79, 70, 229, 0.12) 100%);
+  --bubble-emerald: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.96) 44%, rgba(52, 211, 153, 0.28) 78%, rgba(16, 185, 129, 0.12) 100%);
+}
+
+[data-theme="dark"] {
+  --shell-bg: #06080d;
+  --sidebar-bg: #090c12;
+  --sidebar-surface: #121722;
+  --sidebar-hover: rgba(255, 255, 255, 0.06);
+  --sidebar-active: rgba(56, 189, 248, 0.14);
+  --sidebar-border: rgba(255, 255, 255, 0.07);
+  --sidebar-text: #f1f5f9;
+  --sidebar-muted: #7c8aa0;
+
+  --workspace-bg: #0c1018;
+  --card-bg: #131926;
+  --card-elevated: #182030;
+  --card-border: #1f293b;
+  --card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --card-shadow-hover: 0 10px 28px rgba(0, 0, 0, 0.42);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #a8b5c8;
+  --text-muted: #6e7d94;
+
+  --input-bg: #182030;
+  --input-border: #263246;
+  --pill-bg: #182030;
+  --pill-active-bg: #263246;
+  --pill-active-text: #f8fafc;
+
+  --btn-primary-bg: #3b82f6;
+  --btn-primary-text: #ffffff;
+  --btn-secondary-bg: #1c2536;
+  --btn-secondary-text: #e2e8f0;
+
+  --dot-empty: #1c2536;
+  --dot-soft: #1d4ed8;
+  --dot-mid: #38bdf8;
+  --dot-deep: #7dd3fc;
+
+  --accent-blue: #60a5fa;
+  --accent-sky: #38bdf8;
+  --accent-green: #4ade80;
+  --accent-amber: #fbbf24;
+  --accent-red: #f87171;
+  --accent-indigo: #818cf8;
+
+  --badge-green-bg: rgba(34, 197, 94, 0.14);
+  --badge-green-text: #4ade80;
+  --badge-amber-bg: rgba(251, 191, 36, 0.14);
+  --badge-amber-text: #fbbf24;
+  --badge-red-bg: rgba(248, 113, 113, 0.14);
+  --badge-red-text: #f87171;
+  --badge-blue-bg: rgba(96, 165, 250, 0.14);
+  --badge-blue-text: #60a5fa;
+
+  --tooltip-bg: #1e293b;
+  --tooltip-text: #f8fafc;
+
+  --bubble-amber: radial-gradient(circle at 50% 42%, rgba(24, 32, 48, 0.96) 44%, rgba(251, 146, 60, 0.25) 78%, rgba(249, 115, 22, 0.10) 100%);
+  --bubble-blue: radial-gradient(circle at 50% 42%, rgba(24, 32, 48, 0.96) 44%, rgba(56, 189, 248, 0.25) 78%, rgba(37, 99, 235, 0.10) 100%);
+  --bubble-indigo: radial-gradient(circle at 50% 42%, rgba(24, 32, 48, 0.96) 44%, rgba(129, 140, 248, 0.25) 78%, rgba(79, 70, 229, 0.10) 100%);
+  --bubble-emerald: radial-gradient(circle at 50% 42%, rgba(24, 32, 48, 0.96) 44%, rgba(52, 211, 153, 0.25) 78%, rgba(16, 185, 129, 0.10) 100%);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--shell-bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.22s ease, color 0.22s ease;
+}
+
+button,
+input {
+  font-family: inherit;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}

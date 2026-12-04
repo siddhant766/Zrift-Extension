@@ -7,17 +7,26 @@ import asyncio
 import hmac
 import hashlib
 import json
+import os
 import time
+import urllib.request
+import urllib.error
 from pathlib import Path
-from typing import Dict, Any, List, Set
+from typing import Dict, Any, List, Set, Optional, Tuple
 from fastapi import FastAPI, Request, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, FileResponse, StreamingResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from ml_engine import ConceptDriftBiometricEngine
 
 EXTENSION_DIR = (Path(__file__).resolve().parent.parent / "adaptive-auth-extension").resolve()
+OTP_SERVICE_URL = os.environ.get("OTP_SERVICE_URL", "http://127.0.0.1:4000").rstrip("/")
+OTP_ADMIN_KEY = os.environ.get("OTP_ADMIN_KEY", "")
+CLIENT_SECRET = os.environ.get("ZRIFT_CLIENT_SECRET", "enterprise-client-secret-key").encode("utf-8")
+
+raw_origins = os.environ.get("ALLOWED_ORIGINS", "*").strip()
+ALLOWED_ORIGINS = ["*"] if raw_origins == "*" else [o.strip() for o in raw_origins.split(",") if o.strip()]
 
 app = FastAPI(
     title="Zero-Trust Adaptive Behavioral Access Control",
@@ -25,17 +34,14 @@ app = FastAPI(
     description="Concept-drift aware continuous authentication engine with uncertainty-gated baseline retraining."
 )
 
-# Enable CORS for browser extensions and web dashboards
+# Enable CORS for browser extensions and Vercel/Render web dashboards
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=(ALLOWED_ORIGINS != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Cryptographic secret shared with enterprise extension nodes
-CLIENT_SECRET = b"enterprise-client-secret-key"
 
 # Initialize ML & Concept-Drift Engine
 engine = ConceptDriftBiometricEngine()
@@ -49,6 +55,52 @@ crypto_state: Dict[str, Any] = {
     "totalSignedBatches": 0,
     "lastBatchAt": None,
 }
+cached_otp_state: Dict[str, Any] = {
+    "connected": False,
+    "phoneNumber": "",
+    "intervalMinutes": 30,
+    "allowedIntervals": [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60],
+    "secondsUntilNextOtp": 0,
+    "pendingChallenge": {"active": False},
+    "provider": {"mode": "simulator"},
+    "history": [],
+}
+
+
+def _call_otp_service_sync(
+    method: str, path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 1.5
+) -> Tuple[int, Dict[str, Any]]:
+    """Synchronous HTTP helper to communicate with the standalone otplib SMS service."""
+    url = f"{OTP_SERVICE_URL}{path}"
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers: Dict[str, str] = {}
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+    if OTP_ADMIN_KEY:
+        headers["X-Admin-Key"] = OTP_ADMIN_KEY
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="ignore")
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = {"error": raw or f"HTTP {e.code}"}
+        return e.code, parsed
+    except Exception as e:
+        return 503, {"error": f"OTP SMS service unreachable ({e})"}
+
+
+async def refresh_otp_state() -> Dict[str, Any]:
+    """Pull live phone, interval, schedule countdown, and SMS history from otplib service."""
+    code, data = await asyncio.to_thread(_call_otp_service_sync, "GET", "/api/config", None, 0.8)
+    if code == 200:
+        cached_otp_state.update({**data, "connected": True})
+    else:
+        cached_otp_state["connected"] = False
+    return cached_otp_state
 
 
 def build_dashboard_snapshot() -> Dict[str, Any]:
@@ -67,6 +119,7 @@ def build_dashboard_snapshot() -> Dict[str, Any]:
         "lastSample": engine.last_sample or None,
         "latestMetrics": engine.last_z_scores,
         "cryptoStatus": crypto_state,
+        "otpService": cached_otp_state,
         "timeline": history_timeline[-25:],
         "auditLog": engine.audit_log[:25],
         "serverTime": time.strftime("%H:%M:%S"),
@@ -110,6 +163,14 @@ def verify_hmac_signature(raw_body: bytes, provided_signature: str) -> bool:
 class StepUpRequest(BaseModel):
     clientId: str
     totpCode: str
+
+
+class OtpIntervalRequest(BaseModel):
+    intervalMinutes: int
+
+
+class OtpPhoneRequest(BaseModel):
+    phoneNumber: str
 
 
 @app.post("/api/v1/telemetry")
@@ -175,29 +236,95 @@ async def ingest_telemetry(
 @app.post("/api/v1/verify-step-up")
 async def verify_step_up(body: StepUpRequest):
     """
-    Step-Up MFA Human-in-the-Loop Oracle.
-    Master demo code: 123456
+    Step-Up MFA Oracle backed by the standalone otplib Mobile SMS Service.
+    Verifies the dynamic OTP delivered to the user's phone number.
     """
-    is_valid = (body.totpCode.strip() == "123456")
+    code_clean = body.totpCode.strip()
+    status_code, otp_resp = await asyncio.to_thread(
+        _call_otp_service_sync, "POST", "/api/otp/verify", {"otp": code_clean}
+    )
+    is_valid = (status_code == 200 and bool(otp_resp.get("verified")))
+
     verified, msg = engine.verify_mfa_and_adapt_baseline(is_valid)
+    await refresh_otp_state()
 
     if not verified:
+        detail_msg = otp_resp.get("error") or msg
         broadcast_snapshot()
-        raise HTTPException(status_code=403, detail=msg)
+        raise HTTPException(status_code=403, detail=detail_msg)
 
-    record_timeline_point(engine.trust_score, engine.drift_magnitude, "MFA Verified & Retrained")
+    record_timeline_point(engine.trust_score, engine.drift_magnitude, "Phone OTP Verified & Retrained")
     broadcast_snapshot()
     return {
         "verified": True,
         "message": msg,
+        "phoneNumber": otp_resp.get("phoneNumber"),
         "trustScore": engine.trust_score,
         "retrainingCount": engine.total_retraining_events
     }
 
 
+@app.post("/api/v1/otp/trigger")
+async def trigger_phone_otp(source: str = "admin"):
+    """Generate a fresh otplib OTP and send it to the user's saved mobile number."""
+    status_code, resp = await asyncio.to_thread(
+        _call_otp_service_sync, "POST", "/api/otp/send", {"source": source}
+    )
+    await refresh_otp_state()
+    if status_code != 200:
+        broadcast_snapshot()
+        raise HTTPException(status_code=status_code, detail=resp.get("error", "Failed to send OTP"))
+
+    engine.log_event(
+        "PHONE_OTP_SENT",
+        f"Automated otplib OTP sent to {resp.get('phoneNumber')} via {resp.get('provider')}.",
+        "INFO",
+    )
+    broadcast_snapshot()
+    return resp
+
+
+@app.put("/api/v1/otp/interval")
+async def update_otp_interval(body: OtpIntervalRequest):
+    """Adjust auto-OTP interval (10 to 60 minutes in 5-minute steps)."""
+    status_code, resp = await asyncio.to_thread(
+        _call_otp_service_sync, "PUT", "/api/config/interval", {"intervalMinutes": body.intervalMinutes}
+    )
+    await refresh_otp_state()
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=resp.get("error", "Invalid interval"))
+
+    engine.log_event(
+        "OTP_INTERVAL_UPDATED",
+        f"Auto-OTP verification interval updated to every {body.intervalMinutes} minutes.",
+        "INFO",
+    )
+    broadcast_snapshot()
+    return resp
+
+
+@app.put("/api/v1/otp/phone")
+async def update_otp_phone(body: OtpPhoneRequest):
+    """Update the user's dynamic mobile number on the otplib SMS service."""
+    status_code, resp = await asyncio.to_thread(
+        _call_otp_service_sync, "PUT", "/api/config/phone", {"phoneNumber": body.phoneNumber}
+    )
+    await refresh_otp_state()
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=resp.get("error", "Invalid phone number"))
+
+    engine.log_event(
+        "PHONE_UPDATED",
+        f"Dynamic OTP mobile number updated to {resp.get('phoneNumber')}.",
+        "INFO",
+    )
+    broadcast_snapshot()
+    return resp
+
+
 @app.post("/api/v1/simulate-attack")
 async def simulate_attack():
-    """Simulate an adversarial takeover with synthetic high-anomaly telemetry."""
+    """Simulate an adversarial takeover and dispatch a fresh OTP to the user's phone."""
     synthetic_attack_sample = [
         {
             "meanDwellMs": 480.0,
@@ -210,6 +337,8 @@ async def simulate_attack():
     trust_score, eval_status, metrics = engine.evaluate_batch(
         synthetic_attack_sample, client_id=engine.last_client_id, bypass_grace=True
     )
+    await asyncio.to_thread(_call_otp_service_sync, "POST", "/api/otp/send", {"source": "lock-trigger"})
+    await refresh_otp_state()
     record_timeline_point(trust_score, metrics.get("compositeAnomaly", 0.0), eval_status)
     broadcast_snapshot()
     return {
@@ -230,6 +359,7 @@ async def reset_baseline():
     engine.last_eval_status = "Baseline reset by administrator"
     engine.quarantine_buffer.clear()
     engine.log_event("BASELINE_RESET", "Session baseline reset by administrator.", "INFO")
+    await refresh_otp_state()
     record_timeline_point(engine.trust_score, 0.0, "Baseline Reset")
     broadcast_snapshot()
     return {"status": "reset", "trustScore": engine.trust_score}
@@ -238,6 +368,7 @@ async def reset_baseline():
 @app.get("/api/v1/dashboard/metrics")
 async def get_dashboard_metrics():
     """Data feed for the Enterprise Security HUD."""
+    await refresh_otp_state()
     return build_dashboard_snapshot()
 
 
@@ -249,15 +380,17 @@ async def stream_dashboard_metrics(request: Request):
 
     async def event_generator():
         try:
+            await refresh_otp_state()
             yield f"data: {json.dumps(build_dashboard_snapshot())}\n\n"
             while True:
                 if await request.is_disconnected():
                     break
                 try:
-                    data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    data = await asyncio.wait_for(queue.get(), timeout=2.0)
                     yield f"data: {data}\n\n"
                 except asyncio.TimeoutError:
-                    yield ": keep-alive\n\n"
+                    await refresh_otp_state()
+                    yield f"data: {json.dumps(build_dashboard_snapshot())}\n\n"
         finally:
             sse_subscribers.discard(queue)
 
@@ -299,6 +432,23 @@ async def serve_dashboard_js():
 @app.get("/icons/{icon_name}")
 async def serve_extension_icon(icon_name: str):
     return _serve_extension_asset(f"icons/{icon_name}", "image/png")
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint for Render."""
+    return {
+        "status": "ok",
+        "otpServiceUrl": OTP_SERVICE_URL,
+        "otpConnected": cached_otp_state.get("connected", False),
+    }
+
+
+@app.get("/config.js")
+async def serve_runtime_config():
+    """Runtime frontend configuration when served directly from FastAPI."""
+    cfg = json.dumps({"BACKEND_URL": "", "OTP_SERVICE_URL": OTP_SERVICE_URL})
+    return Response(content=f"window.ZRIFT_CONFIG = {cfg};\n", media_type="application/javascript")
 
 
 @app.get("/demo")

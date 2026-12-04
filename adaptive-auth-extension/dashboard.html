@@ -1361,6 +1361,10 @@
           <button class="nav-item" data-view="crypto">
             <span>🔑</span> Crypto / HMAC
           </button>
+          <button class="nav-item" data-view="otp">
+            <span>📱</span> Phone OTP
+            <span id="sidebarOtpIntervalBadge" class="nav-badge">30m</span>
+          </button>
           <button class="nav-item" data-view="logs">
             <span>≡</span> Audit Logs
           </button>
@@ -1373,7 +1377,7 @@
           <button class="nav-item" data-view="demo">
             <span>🧪</span> Interactive Demo
           </button>
-          <a class="nav-item" href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
+          <a id="fastApiDocsLink" class="nav-item" href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
             <span>📄</span> FastAPI Docs
           </a>
         </div>
@@ -1616,6 +1620,50 @@
             </div>
           </div>
         </div>
+
+        <!-- Live Phone OTP & Adjustable Schedule Card -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Automated Mobile OTP Schedule (otplib)</div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span id="ovOtpStatusBadge" class="status-pill pill-info">Syncing OTP Service...</span>
+              <button id="ovTriggerOtpBtn" class="primary-pill-btn" style="height:30px; font-size:11.5px; padding:0 12px;">📲 Send Phone OTP Now</button>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:12px; align-items:end;">
+            <div>
+              <div style="font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">Target Mobile Number</div>
+              <div id="ovOtpPhone" style="font-size:15px; font-weight:700; color:var(--text-primary);">Not configured</div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">Auto-Generate Interval (10m–1h)</div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <select id="ovOtpIntervalSelect" style="padding:7px 10px; border-radius:9px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:12.5px; font-weight:600;">
+                  <option value="10">10 mins</option>
+                  <option value="15">15 mins</option>
+                  <option value="20">20 mins</option>
+                  <option value="25">25 mins</option>
+                  <option value="30" selected>30 mins</option>
+                  <option value="35">35 mins</option>
+                  <option value="40">40 mins</option>
+                  <option value="45">45 mins</option>
+                  <option value="50">50 mins</option>
+                  <option value="55">55 mins</option>
+                  <option value="60">60 mins (1 hr)</option>
+                </select>
+                <button id="ovApplyIntervalBtn" class="btn-secondary" style="height:33px; padding:0 11px; font-size:12px;">Apply</button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">Next Automated Verification</div>
+              <div id="ovOtpCountdown" style="font-size:16px; font-weight:800; color:var(--accent-blue); font-variant-numeric:tabular-nums;">30:00</div>
+            </div>
+            <div>
+              <div style="font-size:11.5px; font-weight:600; color:var(--text-muted); margin-bottom:4px;">Active Gateway / Provider</div>
+              <div id="ovOtpProvider" style="font-size:13px; font-weight:600; color:var(--text-secondary);">Simulator</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- VIEW: BIOMETRICS -->
@@ -1653,7 +1701,7 @@
           </p>
           <div style="display: flex; gap: 10px; flex-wrap: wrap;">
             <button id="threatSimBtn" class="primary-pill-btn" style="background: #dc2626; color: #fff;">⚡ Inject Adversarial Hijack</button>
-            <button id="threatMfaBtn" class="primary-pill-btn" style="background: #16a34a; color: #fff;">🔑 Verify Step-Up MFA (123456)</button>
+            <button id="threatMfaBtn" class="primary-pill-btn" style="background: #16a34a; color: #fff;">📱 Verify Phone OTP</button>
             <button id="threatResetBtn" class="btn-secondary">↺ Release Lock &amp; Reset</button>
           </div>
         </div>
@@ -1677,6 +1725,57 @@
               <tr><td><strong>Sensor Flush Interval</strong></td><td>3-second live window streamed immediately to ML core</td></tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- VIEW: PHONE OTP -->
+      <section id="view-otp" class="view-section">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Dynamic Mobile OTP &amp; Schedule Configuration</div>
+            <span id="otpViewStatusPill" class="status-pill pill-info">Connecting...</span>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:14px; align-items:end;">
+            <div>
+              <label for="adminPhoneInput" style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:5px;">User Mobile Number (E.164)</label>
+              <div style="display:flex; gap:8px;">
+                <input id="adminPhoneInput" type="tel" placeholder="+917668999653" style="flex:1; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:13px;" />
+                <button id="adminSavePhoneBtn" class="btn-secondary">Save</button>
+              </div>
+            </div>
+            <div>
+              <label for="adminIntervalSelect" style="display:block; font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:5px;">Auto-OTP Interval (10m – 60m)</label>
+              <div style="display:flex; gap:8px;">
+                <select id="adminIntervalSelect" style="flex:1; padding:9px 12px; border-radius:10px; border:1px solid var(--input-border); background:var(--input-bg); color:var(--text-primary); font-size:13px;">
+                  <option value="10">Every 10 minutes</option>
+                  <option value="15">Every 15 minutes</option>
+                  <option value="20">Every 20 minutes</option>
+                  <option value="25">Every 25 minutes</option>
+                  <option value="30" selected>Every 30 minutes</option>
+                  <option value="35">Every 35 minutes</option>
+                  <option value="40">Every 40 minutes</option>
+                  <option value="45">Every 45 minutes</option>
+                  <option value="50">Every 50 minutes</option>
+                  <option value="55">Every 55 minutes</option>
+                  <option value="60">Every 60 minutes</option>
+                </select>
+                <button id="adminSaveIntervalBtn" class="btn-secondary">Update</button>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="adminTriggerOtpBtn" class="primary-pill-btn">📲 Send OTP &amp; Prompt Lock</button>
+              <a id="smsGatewayLink" class="btn-secondary" href="http://127.0.0.1:4000" target="_blank" rel="noreferrer" style="display:inline-flex; align-items:center; text-decoration:none;">SMS Gateway Settings ↗</a>
+            </div>
+          </div>
+          <div id="adminOtpFeedback" style="font-size:12.5px; font-weight:600; margin-top:10px; min-height:18px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Live Mobile SMS Dispatch &amp; Verification History</div>
+            <span id="otpHistoryCountPill" class="status-pill pill-info">0 dispatches</span>
+          </div>
+          <div id="otpHistoryList" class="log-list"></div>
         </div>
       </section>
 
@@ -1767,18 +1866,20 @@
         <h3 style="font-size:17px; font-weight:700;">Step-Up MFA Oracle</h3>
         <button id="closeMfaModalBtn" class="btn-secondary" style="height:28px; padding:0 9px;">✕</button>
       </div>
-      <p style="font-size:12.5px; color:var(--text-secondary); line-height:1.45;">
-        Enter the TOTP code to confirm identity and adaptively retrain the baseline with quarantined drift samples (Demo code: <strong>123456</strong>).
+      <p id="mfaModalDesc" style="font-size:12.5px; color:var(--text-secondary); line-height:1.45;">
+        Enter the 6-digit <strong>otplib</strong> OTP sent to your registered mobile phone to verify identity and retrain the baseline.
       </p>
-      <input id="mfaCodeInput" class="modal-input" type="text" maxlength="6" placeholder="123456" value="123456" />
+      <input id="mfaCodeInput" class="modal-input" type="text" maxlength="6" inputmode="numeric" placeholder="••••••" />
       <div id="mfaModalFeedback" style="font-size:12px; display:none;"></div>
       <div class="modal-actions">
-        <button id="submitMfaBtn" class="primary-pill-btn" style="flex:1; justify-content:center;">Verify &amp; Retrain Baseline</button>
+        <button id="submitMfaBtn" class="primary-pill-btn" style="flex:1; justify-content:center;">Verify Phone OTP</button>
+        <button id="modalSendOtpBtn" class="btn-secondary">Send OTP</button>
         <button id="cancelMfaBtn" class="btn-secondary">Cancel</button>
       </div>
     </div>
   </div>
 
+  <script src="config.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

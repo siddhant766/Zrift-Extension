@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Python
+__pycache__/
+**/__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Environment & Secrets
+.env
+.env.*
+otp-sms-service/data/
+
+# Build outputs
+frontend/dist/
+.vercel/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

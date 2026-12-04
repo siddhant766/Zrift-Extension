@@ -136,7 +136,14 @@ setInterval(() => {
 // --- 4. INLINE STEP-UP MFA OVERLAY ENFORCER (SHADOW DOM ISOLATED) ---
 let overlayHost = null;
 
-function showStepUpOverlay(trustScore, reason) {
+function isExemptFromLock() {
+  const host = window.location.hostname;
+  const port = window.location.port;
+  return (host === "127.0.0.1" || host === "localhost") && ["3000", "4000", "8000"].includes(port);
+}
+
+function showStepUpOverlay(trustScore, reason, phoneNumber = "") {
+  if (isExemptFromLock()) return; // Never lock the OTP provider (:4000) or Admin Portal (:8000)
   if (overlayHost) return; // Prevent duplicate lock injection
   dwellTimes = [];
   flightTimes = [];
@@ -256,9 +263,23 @@ function showStepUpOverlay(trustScore, reason) {
         transform: scale(0.98);
       }
       .hint {
-        margin-top: 14px;
-        font-size: 11px;
-        color: #64748b;
+        margin-top: 12px;
+        font-size: 11.5px;
+        color: #94a3b8;
+      }
+      .resend-btn {
+        margin-top: 8px;
+        background: transparent;
+        border: 1px solid #334155;
+        color: #38bdf8;
+        padding: 7px 14px;
+        border-radius: 7px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .resend-btn:hover {
+        background: rgba(56, 189, 248, 0.1);
       }
       .error-msg {
         color: #f87171;
@@ -269,14 +290,15 @@ function showStepUpOverlay(trustScore, reason) {
     </style>
     <div class="backdrop">
       <div class="card">
-        <div class="shield-icon">🛡️</div>
-        <h2>Step-Up MFA Required</h2>
+        <div class="shield-icon">📱</div>
+        <h2>Phone OTP Verification Required</h2>
         <div class="score-badge">Trust Score: ${trustScore}% (Threshold: 65%)</div>
-        <p>Continuous biometrics detected behavioral anomaly or concept drift: <i>${reason || "High deviation from baseline typing & mouse profile"}</i>. Application state is securely frozen.</p>
-        <input type="text" id="mfaCode" maxlength="6" placeholder="------" autofocus />
-        <button id="verifyBtn" class="btn">Verify & Resume Session</button>
-        <div id="errMsg" class="error-msg">Invalid TOTP code. Try demo code: 123456</div>
-        <div class="hint">Demo Master MFA Code: <b>123456</b></div>
+        <p>${reason || "Scheduled Zero-Trust verification or behavioral drift detected."} Enter the 6-digit OTP sent to <b id="phoneTarget">${phoneNumber || "your mobile phone"}</b>.</p>
+        <input type="text" id="mfaCode" maxlength="6" inputmode="numeric" placeholder="••••••" autofocus />
+        <button id="verifyBtn" class="btn">Verify OTP &amp; Resume Session</button>
+        <div><button id="resendOtpBtn" class="resend-btn" type="button">↻ Resend OTP to Phone</button></div>
+        <div id="errMsg" class="error-msg">Invalid or expired phone OTP.</div>
+        <div class="hint" id="otpHint">Powered by otplib automated mobile SMS verification</div>
       </div>
     </div>
   `;
@@ -284,22 +306,27 @@ function showStepUpOverlay(trustScore, reason) {
   document.documentElement.appendChild(overlayHost);
 
   const verifyBtn = shadow.getElementById("verifyBtn");
+  const resendBtn = shadow.getElementById("resendOtpBtn");
   const mfaInput = shadow.getElementById("mfaCode");
   const errMsg = shadow.getElementById("errMsg");
+  const phoneTarget = shadow.getElementById("phoneTarget");
+  const otpHint = shadow.getElementById("otpHint");
 
   const submitMFA = () => {
     const code = mfaInput.value.trim();
     if (!code) return;
 
-    verifyBtn.textContent = "Verifying...";
+    verifyBtn.textContent = "Verifying OTP...";
+    errMsg.style.display = "none";
     chrome.runtime.sendMessage({ type: "VERIFY_STEP_UP", code }, (res) => {
-      verifyBtn.textContent = "Verify & Resume Session";
+      verifyBtn.textContent = "Verify OTP & Resume Session";
       if (res && res.verified) {
         if (overlayHost) {
           overlayHost.remove();
           overlayHost = null;
         }
       } else {
+        errMsg.textContent = (res && res.error) || "Invalid or expired OTP. Check your mobile SMS.";
         errMsg.style.display = "block";
         mfaInput.value = "";
         mfaInput.focus();
@@ -307,8 +334,30 @@ function showStepUpOverlay(trustScore, reason) {
     });
   };
 
+  resendBtn.addEventListener("click", () => {
+    resendBtn.textContent = "Sending OTP...";
+    errMsg.style.display = "none";
+    chrome.runtime.sendMessage({ type: "RESEND_PHONE_OTP" }, (res) => {
+      resendBtn.textContent = "↻ Resend OTP to Phone";
+      if (res && res.ok) {
+        if (res.phoneNumber && phoneTarget) phoneTarget.textContent = res.phoneNumber;
+        if (otpHint) {
+          otpHint.textContent = res.simulatedOtp
+            ? `SMS sent to ${res.phoneNumber} (Simulator OTP: ${res.simulatedOtp})`
+            : `Fresh OTP sent to ${res.phoneNumber || "your mobile phone"}.`;
+          otpHint.style.color = "#4ade80";
+        }
+      } else {
+        errMsg.textContent = (res && res.error) || "Could not send OTP to phone.";
+        errMsg.style.display = "block";
+      }
+      mfaInput.focus();
+    });
+  });
+
   verifyBtn.addEventListener("click", submitMFA);
   mfaInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
     if (e.key === "Enter") submitMFA();
   });
 }
@@ -316,7 +365,7 @@ function showStepUpOverlay(trustScore, reason) {
 // Listen for background lock and unlock triggers
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "TRIGGER_LOCK") {
-    showStepUpOverlay(msg.trustScore, msg.reason);
+    showStepUpOverlay(msg.trustScore, msg.reason, msg.phoneNumber || "");
     sendResponse({ status: "locked" });
   } else if (msg.type === "RELEASE_LOCK") {
     if (overlayHost) {
