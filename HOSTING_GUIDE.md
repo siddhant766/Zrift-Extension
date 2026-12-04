@@ -1,64 +1,61 @@
-# Hosting Guide: Frontend on Vercel + Backends on Render
+# Free Hosting Guide (No Credit Card Required)
 
-## Architecture Overview
-
-| Component | Folder | Host | Purpose |
-| --- | --- | --- | --- |
-| **Admin Portal & Demo UI** | `frontend/` | **Vercel** | Responsive Light/Dark Zero-Trust HUD + Interactive Demo |
-| **ML & Drift Core API** | `backend/` | **Render (Python)** | Continuous authentication engine, HMAC verification, SSE stream |
-| **Mobile OTP SMS Service** | `otp-sms-service/` | **Render (Node.js)** | `otplib` OTP generator, adjustable 10–60m scheduler, Twilio/Webhook SMS |
-| **Chrome Extension (MV3)** | `adaptive-auth-extension/` | **Chrome Browser** | Client-side keystroke/mouse sensor & Phone OTP lock overlay |
+Render **Blueprints** (`render.yaml`) ask for payment verification. Use **Option A** (100% free, zero credit card) or **Option B** (manual free services on Render without Blueprint).
 
 ---
 
-## Step 1: Push Your Code to GitHub
-1. Verify `.gitignore` is present at the project root so `node_modules/` and `otp-sms-service/data/` are excluded.
-2. Push this repository to GitHub:
+## Option A (Recommended): Vercel (Frontend) + Hugging Face Spaces (Backends) — 100% Free, No Card
+
+**Hugging Face Spaces (Docker SDK)** runs a persistent container with **no credit card required**, hosting **both** `backend/` and `otp-sms-service/` together on one public HTTPS URL (`https://<your-username>-zrift-backend.hf.space`).
+
+### 1. Push Repo to GitHub
+```powershell
+git add .
+git commit -m "Add card-free Docker backend and Vercel frontend"
+git push origin main
+```
+
+### 2. Host Backends on Hugging Face Spaces (Free, No Card)
+1. Sign up / log in at `https://huggingface.co` (no credit card needed).
+2. Click **+ New Space**:
+   - **Space name**: `zrift-backend`
+   - **Select the Space SDK**: **Docker** → **Blank**
+   - **Hardware**: **CPU basic • 2 vCPU • 16 GB • Free**
+   - **Visibility**: Public (or Private)
+3. Connect or push this repo to your Space git remote (or upload the repo files; `Dockerfile` + `start.sh` at the repo root handle both `otp-sms-service` on internal `:4000` and `backend` on `:7860` automatically!):
    ```powershell
-   git add .
-   git commit -m "Prepare Vercel frontend and Render backend deployment"
-   git push origin main
+   git remote add hf https://huggingface.co/spaces/<YOUR_HF_USERNAME>/zrift-backend
+   git push hf main
    ```
+4. *(Optional real SMS)* In your Space → **Settings → Variables and secrets**, add:
+   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (leave unset for Simulator mode)
+5. Once the Space says **Running**, copy your direct Space URL:
+   - `https://<YOUR_HF_USERNAME>-zrift-backend.hf.space`
+   - Verify `https://<YOUR_HF_USERNAME>-zrift-backend.hf.space/health` returns `{"status":"ok", ...}`.
+
+### 3. Host Frontend on Vercel (Free, No Card)
+1. Log in at `https://vercel.com` with GitHub → **Add New… → Project**.
+2. Import your GitHub repository and set **Root Directory** to `frontend`.
+3. Add **Environment Variable**:
+   - `BACKEND_URL` = `https://<YOUR_HF_USERNAME>-zrift-backend.hf.space`
+4. Click **Deploy**. Your responsive Admin Portal & Interactive Demo are now live at `https://<your-project>.vercel.app`.
 
 ---
 
-## Step 2: Deploy Both Backends on Render
-You can deploy automatically via **Render Blueprint** (`render.yaml`) or manually as two Web Services:
-
-### Option A: One-Click Blueprint (`render.yaml`)
-1. Log in to **Render** (`https://dashboard.render.com`).
-2. Click **New + → Blueprint** and select your GitHub repository.
-3. Render detects `render.yaml` and creates:
-   - `zrift-otp-sms` (Node.js service from `otp-sms-service/`)
-   - `zrift-ml-backend` (Python FastAPI service from `backend/`)
-4. Enter your Twilio credentials (`TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`) if sending real SMS (leave blank for Simulator mode).
-5. After `zrift-otp-sms` finishes deploying, copy its live URL (e.g. `https://zrift-otp-sms.onrender.com`) and its generated `ADMIN_API_KEY` from **Environment**:
-   - Paste them into `zrift-ml-backend` → **Environment**:
-     - `OTP_SERVICE_URL` = `https://zrift-otp-sms.onrender.com`
-     - `OTP_ADMIN_KEY` = `<exact ADMIN_API_KEY from zrift-otp-sms>`
-6. Trigger a **Manual Deploy** on `zrift-ml-backend` and verify:
-   - `https://zrift-otp-sms.onrender.com/health` returns `{"status":"ok", ...}`
-   - `https://zrift-ml-backend.onrender.com/health` returns `{"status":"ok", "otpConnected":true, ...}`
-
-*(Tip: Render free tier services spin down after 15 minutes of inactivity and use ephemeral local disks; add a Render Disk mounted at `/var/data` with `DATA_FILE=/var/data/user-config.json` on `zrift-otp-sms` to persist your phone number across redeploys.)*
+## Option B: Render Manual Web Services (Without Blueprint)
+If you still prefer Render, **skip Blueprint (`render.yaml`)** and create two individual **Free** Web Services manually:
+1. Render Dashboard → **New + → Web Service** (NOT Blueprint):
+   - Service 1: **Root Directory** = `otp-sms-service`, **Runtime** = Node, **Build** = `npm install`, **Start** = `npm start`, **Instance Type** = **Free ($0/month)**.
+   - Service 2: **Root Directory** = `backend`, **Runtime** = Python 3, **Build** = `pip install -r requirements.txt`, **Start** = `uvicorn main:app --host 0.0.0.0 --port $PORT`, **Instance Type** = **Free ($0/month)**.
+2. Set `OTP_SERVICE_URL` on Service 2 to Service 1's `https://...onrender.com` URL.
+3. Deploy `frontend/` on **Vercel** with `BACKEND_URL` and `OTP_SERVICE_URL`.
 
 ---
 
-## Step 3: Deploy the Frontend on Vercel
-1. Log in to **Vercel** (`https://vercel.com`) and click **Add New… → Project**.
-2. Import the **same GitHub repository**.
-3. Set **Root Directory** to `frontend`.
-4. Confirm build settings (auto-detected from `frontend/vercel.json`):
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-5. Add **Environment Variables**:
-   - `BACKEND_URL` = `https://zrift-ml-backend.onrender.com`
-   - `OTP_SERVICE_URL` = `https://zrift-otp-sms.onrender.com`
-6. Click **Deploy**.
-7. *(Optional CORS lock-down)* Once deployed, copy your Vercel domain (e.g. `https://your-app.vercel.app`) and set `ALLOWED_ORIGINS` on both Render services to `https://your-app.vercel.app` (or keep `*` while testing with the Chrome extension).
-
----
-
-## Step 4: Connect the Chrome Extension (Optional)
-- For **local testing**: keep [adaptive-auth-extension/config.js](adaptive-auth-extension/config.js) pointing to `http://127.0.0.1:8000` and `http://127.0.0.1:4000`.
-- For **cloud testing against Render**: update `BACKEND_URL` and `OTP_SERVICE_URL` inside `adaptive-auth-extension/background.js` and `adaptive-auth-extension/config.js` to your Render URLs, then click **Reload** in `chrome://extensions/`.
+## Option C: Instant Free HTTPS From Your Own PC (Cloudflare Tunnel)
+If you want your local servers (`:8000` and `:4000`) reachable publicly for free without any cloud account card:
+```powershell
+winget install --id Cloudflare.cloudflared
+cloudflared tunnel --url http://127.0.0.1:8000
+```
+Pass the generated `https://....trycloudflare.com` URL as `BACKEND_URL` in Vercel or open it directly!

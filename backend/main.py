@@ -173,6 +173,15 @@ class OtpPhoneRequest(BaseModel):
     phoneNumber: str
 
 
+class OtpProviderRequest(BaseModel):
+    mode: str
+    twilioAccountSid: Optional[str] = None
+    twilioAuthToken: Optional[str] = None
+    twilioFromNumber: Optional[str] = None
+    webhookUrl: Optional[str] = None
+    webhookApiKey: Optional[str] = None
+
+
 @app.post("/api/v1/telemetry")
 async def ingest_telemetry(
     request: Request,
@@ -316,6 +325,26 @@ async def update_otp_phone(body: OtpPhoneRequest):
     engine.log_event(
         "PHONE_UPDATED",
         f"Dynamic OTP mobile number updated to {resp.get('phoneNumber')}.",
+        "INFO",
+    )
+    broadcast_snapshot()
+    return resp
+
+
+@app.put("/api/v1/otp/provider")
+async def update_otp_provider(body: OtpProviderRequest):
+    """Update SMS delivery provider (simulator, twilio, or webhook) on otplib SMS service."""
+    payload = {k: v for k, v in body.model_dump().items() if v is not None}
+    status_code, resp = await asyncio.to_thread(
+        _call_otp_service_sync, "PUT", "/api/config/provider", payload
+    )
+    await refresh_otp_state()
+    if status_code != 200:
+        raise HTTPException(status_code=status_code, detail=resp.get("error", "Invalid provider settings"))
+
+    engine.log_event(
+        "SMS_PROVIDER_UPDATED",
+        f"SMS gateway mode switched to {resp.get('mode')}.",
         "INFO",
     )
     broadcast_snapshot()

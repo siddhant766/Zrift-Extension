@@ -290,7 +290,10 @@ async function flushTelemetryBatch(activeTabId) {
 }
 
 function isControlPlaneUrl(url = "") {
-  return /^https?:\/\/(127\.0\.0\.1|localhost):(3000|4000|8000)(\/|$)/i.test(url);
+  return (
+    /^https?:\/\/(127\.0\.0\.1|localhost):(3000|4000|8000)(\/|$)/i.test(url) ||
+    /^https:\/\/(drift-extention\.vercel\.app|zrift-[^/]+\.onrender\.com)(\/|$)/i.test(url)
+  );
 }
 
 async function triggerLockOverlay(tabId, score, reason, phoneNumber = "") {
@@ -298,15 +301,17 @@ async function triggerLockOverlay(tabId, score, reason, phoneNumber = "") {
   if (targetTabId) {
     try {
       const tabInfo = await chrome.tabs.get(targetTabId);
-      if (isControlPlaneUrl(tabInfo?.url)) {
+      if (isControlPlaneUrl(tabInfo?.url) || !/^https?:\/\//i.test(tabInfo?.url || "")) {
         targetTabId = null;
       }
-    } catch (_) {}
+    } catch (_) {
+      targetTabId = null;
+    }
   }
 
   if (!targetTabId) {
     const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (activeTab && !isControlPlaneUrl(activeTab.url)) {
+    if (activeTab && /^https?:\/\//i.test(activeTab.url || "") && !isControlPlaneUrl(activeTab.url)) {
       targetTabId = activeTab.id;
     } else {
       const allTabs = await chrome.tabs.query({ currentWindow: true });
@@ -315,16 +320,30 @@ async function triggerLockOverlay(tabId, score, reason, phoneNumber = "") {
     }
   }
 
-  if (targetTabId) {
+  if (!targetTabId) return false;
+
+  const lockPayload = {
+    type: "TRIGGER_LOCK",
+    trustScore: score,
+    reason: reason,
+    phoneNumber: phoneNumber || activePhoneNumber
+  };
+
+  try {
+    await chrome.tabs.sendMessage(targetTabId, lockPayload);
+    return true;
+  } catch (_) {
+    // Fallback for already-open tabs or post-reload orphaned scripts
     try {
-      chrome.tabs.sendMessage(targetTabId, {
-        type: "TRIGGER_LOCK",
-        trustScore: score,
-        reason: reason,
-        phoneNumber: phoneNumber || activePhoneNumber
+      await chrome.scripting.executeScript({
+        target: { tabId: targetTabId },
+        files: ["content.js"]
       });
+      await chrome.tabs.sendMessage(targetTabId, lockPayload);
+      return true;
     } catch (e) {
       console.warn("Could not inject lock into tab:", e);
+      return false;
     }
   }
 }
@@ -472,16 +491,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "SIMULATE_DRIFT") {
     (async () => {
       let reason = "Simulated Adversarial Drift: High-entropy mouse path & key dwell shift";
+      isLocked = true;
+      currentTrustScore = 20;
+
+      // Show the Phone OTP lock popup immediately before popup closes
+      await triggerLockOverlay(message.tabId, currentTrustScore, reason, activePhoneNumber);
+
       try {
         const res = await fetch(`${BACKEND_URL}/api/v1/simulate-attack`, { method: "POST" });
         if (res.ok) {
           const data = await res.json();
-          currentTrustScore = data.trustScore ?? 42;
+          currentTrustScore = data.trustScore ?? 20;
           reason = data.status || reason;
           await syncFromBackend(message.tabId);
         }
       } catch (_) {
-        currentTrustScore = 42;
         await ensurePhoneOtpDispatched("simulate-drift");
         await chrome.storage.local.set({
           trustScore: currentTrustScore,
@@ -490,8 +514,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await appendLocalTelemetry(currentTrustScore, reason, "ADVERSARIAL_DRIFT", "CRITICAL");
       }
 
-      isLocked = true;
-      triggerLockOverlay(message.tabId, currentTrustScore, reason, activePhoneNumber);
       sendResponse({ ok: true });
     })();
     return true;

@@ -1,3 +1,7 @@
+(() => {
+  if (window.__ztSensorLoaded) return;
+  window.__ztSensorLoaded = true;
+
 // ==============================================================================
 // Concept-Drift Adaptive Access Control: Client-Side Biometric Sensor
 // ==============================================================================
@@ -139,7 +143,10 @@ let overlayHost = null;
 function isExemptFromLock() {
   const host = window.location.hostname;
   const port = window.location.port;
-  return (host === "127.0.0.1" || host === "localhost") && ["3000", "4000", "8000"].includes(port);
+  if ((host === "127.0.0.1" || host === "localhost") && ["3000", "4000", "8000"].includes(port)) {
+    return true;
+  }
+  return host === "drift-extention.vercel.app" || /^zrift-.*\.onrender\.com$/i.test(host);
 }
 
 function showStepUpOverlay(trustScore, reason, phoneNumber = "") {
@@ -375,3 +382,4 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     sendResponse({ status: "unlocked" });
   }
 });
+})();
